@@ -1,0 +1,2560 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/favicon.png">
+<title>LiveSub · 桌面算力工作台</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Google Sans", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    --fs-lg: 18px;
+    --fs-md: 14px;
+    --fs-sm: 13px;
+    --radius-lg: 18px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* Gallery Light (default) */
+    --bg-canvas: #F5F6F8;
+    --bg-surface: #FFFFFF;
+    --bg-subtle: #EEF0F4;
+    --bg-header: rgba(245, 246, 248, 0.86);
+    --border-hair: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.14);
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+    --accent: #0066FF;
+    --accent-hover: #0052CC;
+    --accent-soft: rgba(0, 102, 255, 0.09);
+    --accent-text: #FFFFFF;
+    --ok: #15803D;
+    --warn: #B45309;
+    --err: #B91C1C;
+    --track: #E2E8F0;
+    --shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px rgba(15, 23, 42, 0.05);
+    --shadow-float: 0 16px 40px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html[data-theme="auto"] {
+      --bg-canvas: #0B0D12;
+      --bg-surface: #131720;
+      --bg-subtle: #1C2230;
+      --bg-header: rgba(11, 13, 18, 0.86);
+      --border-hair: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --text-muted: #7C8CA3;
+      --accent: #38BDF8;
+      --accent-hover: #7DD3FC;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --accent-text: #082F49;
+      --ok: #4ADE80;
+      --warn: #FBBF24;
+      --err: #F87171;
+      --track: #1F2937;
+      --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.04), 0 18px 42px rgba(0, 0, 0, 0.32);
+      --shadow-float: 0 22px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+  }
+
+  html[data-theme="dark"] {
+    --bg-canvas: #0B0D12;
+    --bg-surface: #131720;
+    --bg-subtle: #1C2230;
+    --bg-header: rgba(11, 13, 18, 0.86);
+    --border-hair: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text-primary: #F1F5F9;
+    --text-secondary: #94A3B8;
+    --text-muted: #7C8CA3;
+    --accent: #38BDF8;
+    --accent-hover: #7DD3FC;
+    --accent-soft: rgba(56, 189, 248, 0.12);
+    --accent-text: #082F49;
+    --ok: #4ADE80;
+    --warn: #FBBF24;
+    --err: #F87171;
+    --track: #1F2937;
+    --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.04), 0 18px 42px rgba(0, 0, 0, 0.32);
+    --shadow-float: 0 22px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+    line-height: 1.5;
+    color: var(--text-primary);
+    background-color: var(--bg-canvas);
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* Single-line top navigation */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: 60px;
+    padding: 0 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    background-color: var(--bg-header);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid transparent;
+    transition: border-color 180ms var(--ease-out), background-color 220ms var(--ease-out);
+  }
+  .topbar.scrolled {
+    border-bottom-color: var(--border-hair);
+  }
+
+  .brand-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .brand-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    flex-shrink: 0;
+    display: block;
+  }
+  .brand-name {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .brand-status {
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    background: none;
+    border: none;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  .brand-status:hover {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+
+  .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  /* Connected Segmented Control */
+  .segmented {
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    background-color: var(--bg-subtle);
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--border-hair);
+  }
+  .segmented button {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    padding: 4px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+  .segmented button.active {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  }
+  .segmented button:active {
+    transform: scale(0.97);
+  }
+
+  .text-action {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  .text-action:hover {
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+  .text-action.danger:hover {
+    color: var(--err);
+  }
+
+  /* Main two-column workspace */
+  .workspace {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 28px 28px 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+
+  .panel {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hair);
+    border-radius: var(--radius-lg);
+    padding: 28px;
+    box-shadow: var(--shadow-panel);
+    transition: background-color 220ms var(--ease-out), border-color 220ms var(--ease-out);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+  .lead-desc {
+    margin: 10px 0 0;
+    font-size: var(--fs-md);
+    color: var(--text-secondary);
+    max-width: 56ch;
+  }
+
+  /* Apple-style Dropzone */
+  .dropzone {
+    margin-top: 24px;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 36px 24px;
+    text-align: center;
+    background-color: var(--bg-canvas);
+    transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out), transform 180ms var(--ease-out);
+  }
+  .dropzone.dragover {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    transform: translateY(-2px);
+  }
+  .drop-icon {
+    width: 44px;
+    height: 44px;
+    margin: 0 auto 14px;
+    color: var(--accent);
+    display: block;
+  }
+  .drop-title {
+    margin: 0;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .drop-hint {
+    margin: 6px 0 20px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+
+  .primary-btn {
+    border: none;
+    background-color: var(--accent);
+    color: var(--accent-text);
+    font-family: inherit;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    padding: 11px 22px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out), transform 140ms var(--ease-out), opacity 160ms var(--ease-out);
+  }
+  .primary-btn:hover {
+    background-color: var(--accent-hover);
+  }
+  .primary-btn:active {
+    transform: scale(0.98);
+  }
+  .primary-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .subtle-link {
+    display: block;
+    margin: 14px auto 0;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    transition: color 160ms var(--ease-out);
+  }
+  .subtle-link:hover {
+    color: var(--text-primary);
+  }
+
+  /* Option rows separated by hairlines */
+  .option-row {
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border-hair);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .option-label {
+    font-size: var(--fs-md);
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+  .option-sub {
+    margin-top: 2px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+
+  /* Local selected file confirmation bar (no nested card border) */
+  .selected-bar {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-hair);
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .selected-bar.visible {
+    display: flex;
+  }
+  .selected-path {
+    min-width: 0;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .selected-path strong {
+    display: block;
+    font-size: var(--fs-md);
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Inline SMB writeback settings */
+  .smb-fields {
+    margin-top: 12px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .smb-fields .full {
+    grid-column: 1 / -1;
+  }
+  .smb-input {
+    width: 100%;
+    height: 36px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-size: var(--fs-sm);
+    font-family: inherit;
+    outline: none;
+  }
+  .smb-input:focus {
+    border-color: var(--accent);
+  }
+  .smb-actions {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .smb-status {
+    min-width: 0;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .smb-status.ok { color: var(--ok); }
+  .smb-status.err { color: var(--err); }
+  .smb-btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .smb-btn:hover {
+    background: var(--bg-subtle);
+  }
+  .smb-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  /* v0.4.0 Tabs, Local Models, API Directory & Update Dialog */
+  .view-panel { display: none; }
+  .view-panel.active { display: block; }
+  .wide-panel {
+    width: min(1120px, calc(100vw - 40px));
+    margin: 24px auto 40px;
+  }
+  .hw-banner {
+    margin-bottom: 18px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-hair);
+    background: var(--bg-subtle);
+  }
+  .hw-line {
+    font-size: var(--fs-md);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .hw-reason {
+    margin-top: 4px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+  .model-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px 16px;
+    padding: 14px 0;
+    border-top: 1px solid var(--border-hair);
+    align-items: center;
+  }
+  .model-row:first-child { border-top: none; padding-top: 4px; }
+  .model-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .model-name {
+    font-size: var(--fs-md);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .model-pill {
+    font-size: 13px;
+    line-height: 1.2;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border-hair);
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+  }
+  .model-pill.ok { color: var(--ok); border-color: rgba(21,128,61,0.3); }
+  .model-pill.rec { color: var(--accent); border-color: rgba(0,102,255,0.3); background: var(--accent-soft); }
+  .model-desc {
+    margin-top: 4px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+  .model-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .model-prog {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+  }
+  .preset-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .preset-chip {
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .preset-chip.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .api-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .api-grid .full { grid-column: 1 / -1; }
+  .field-lbl {
+    display: block;
+    margin-bottom: 6px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+  .modal-card {
+    width: min(520px, calc(100vw - 32px));
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    box-shadow: var(--shadow-float);
+    padding: 20px;
+  }
+  .modal-card h3 {
+    margin: 0 0 8px;
+    font-size: var(--fs-lg);
+    color: var(--text-primary);
+  }
+  .modal-meta {
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+  .modal-notes {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--bg-subtle);
+    font-size: var(--fs-sm);
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .modal-actions {
+    margin-top: 14px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .online-sub-box {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .online-sub-head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 8px;
+  }
+  .online-sub-list {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .online-sub-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: var(--bg-subtle);
+  }
+  .online-sub-meta {
+    min-width: 0;
+    flex: 1;
+  }
+  .online-sub-title {
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .online-sub-tags {
+    margin-top: 3px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .sub-section-title {
+    font-size: var(--fs-md);
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 20px 0 8px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .sub-section-title.first {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+  }
+  .inspect-hint {
+    margin-top: 8px;
+    font-size: var(--fs-sm);
+    color: var(--accent);
+    font-weight: 500;
+  }
+  @media (max-width: 900px) {
+    .api-grid { grid-template-columns: 1fr; }
+    .model-row { grid-template-columns: 1fr; }
+  }
+
+  /* Right column sections */
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .spec-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .spec-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--border-hair);
+    font-size: var(--fs-md);
+  }
+  .spec-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  .spec-key {
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .spec-val {
+    color: var(--text-primary);
+    font-weight: 500;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .spec-val.ok { color: var(--ok); }
+  .spec-val.warn { color: var(--warn); }
+
+  .copy-inline {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-family: inherit;
+    font-size: var(--fs-md);
+    font-weight: 500;
+    padding: 0;
+    cursor: pointer;
+    transition: opacity 160ms var(--ease-out);
+  }
+  .copy-inline:hover { opacity: 0.78; }
+
+  .jobs-block {
+    margin-top: 26px;
+    padding-top: 22px;
+    border-top: 1px solid var(--border-hair);
+  }
+
+  .job-empty {
+    padding: 20px 0 4px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+
+  .job-item {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border-hair);
+  }
+  .job-item:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  .job-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .job-title {
+    font-size: var(--fs-md);
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .job-meta {
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .progress-track {
+    margin: 8px 0 6px;
+    height: 5px;
+    border-radius: 999px;
+    background-color: var(--track);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background-color: var(--accent);
+    transition: width 260ms var(--ease-out), background-color 200ms var(--ease-out);
+  }
+  .progress-fill.done { background-color: var(--ok); }
+  .progress-fill.failed { background-color: var(--err); }
+
+  .job-detail {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+  .job-detail span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .job-dl {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .job-dl:hover { text-decoration: underline; }
+
+  /* Sonner-style stacked Toasts */
+  .toast-stack {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 80;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .toast {
+    pointer-events: auto;
+    min-width: 240px;
+    max-width: 360px;
+    padding: 11px 16px;
+    border-radius: 12px;
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-hair);
+    box-shadow: var(--shadow-float);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    transform: translateY(10px) scale(0.98);
+    opacity: 0;
+    transition: transform 220ms var(--ease-out), opacity 200ms var(--ease-out);
+  }
+  .toast.show {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  .toast.err { color: var(--err); }
+  .toast.ok { color: var(--ok); }
+
+  /* cmdk-style Command Palette */
+  .palette-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 14vh;
+    background-color: rgba(15, 23, 42, 0.36);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .palette-backdrop.open {
+    display: flex;
+  }
+  .palette {
+    width: min(520px, calc(100vw - 32px));
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
+  }
+  .palette input {
+    width: 100%;
+    border: none;
+    border-bottom: 1px solid var(--border-hair);
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: var(--fs-md);
+    padding: 15px 18px;
+    outline: none;
+  }
+  .palette-list {
+    max-height: 300px;
+    overflow-y: auto;
+    padding: 6px;
+  }
+  .palette-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: var(--fs-md);
+    padding: 10px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 140ms var(--ease-out);
+  }
+  .palette-item.selected,
+  .palette-item:hover {
+    background-color: var(--accent-soft);
+  }
+  .palette-hint {
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+
+  @media (max-width: 900px) {
+    .workspace {
+      grid-template-columns: 1fr;
+      padding: 20px 16px 32px;
+    }
+    .topbar {
+      padding: 0 16px;
+    }
+    .brand-status {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="brand-group">
+      <img class="brand-icon" src="/favicon.png" alt="LiveSub">
+      <span class="brand-name">LiveSub</span>
+      <button class="brand-status tabular" id="headerAddrBtn" title="点击复制局域网节点地址">连接本地服务中...</button>
+    </div>
+
+    <div class="segmented" role="tablist" aria-label="主导航">
+      <button type="button" class="active" data-tab-opt="workspace">工作台</button>
+      <button type="button" data-tab-opt="models">本地模型</button>
+      <button type="button" data-tab-opt="api">API 接口</button>
+    </div>
+
+    <div class="nav-actions">
+      <button type="button" class="text-action tabular" id="updateBtn">v0.5.1 · 检查更新</button>
+      <div class="segmented" role="tablist" aria-label="界面外观">
+        <button type="button" data-theme-opt="auto">自动</button>
+        <button type="button" data-theme-opt="light">浅色</button>
+        <button type="button" data-theme-opt="dark">深色</button>
+      </div>
+      <button type="button" class="text-action" id="cmdBtn">命令 Ctrl+K</button>
+      <button type="button" class="text-action danger" id="shutdownBtn">退出服务</button>
+    </div>
+  </header>
+
+  <div class="view-panel active" id="viewWorkspace">
+  <main class="workspace">
+    <section class="panel">
+      <h1>生成双语字幕</h1>
+      <p class="lead-desc">待机零显存占用。电视端自动探测本机或局域网直读，电脑端也可直接挑选影片一键输出同名中英字幕。</p>
+
+      <div class="dropzone" id="dropzone">
+        <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V4" />
+          <path d="m7 9 5-5 5 5" />
+          <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+        </svg>
+        <p class="drop-title">将影片或 .srt 字幕拖到此处</p>
+        <p class="drop-hint">MKV/MP4 内嵌软字幕优先直翻；无字幕生肉走 Qwen3 听写接力 Gemma4 精翻</p>
+        <button type="button" class="primary-btn" id="pickNativeBtn">选择本机影片或字幕</button>
+        <button type="button" class="subtle-link" id="uploadFallbackBtn">或上传文件到节点临时处理</button>
+        <input id="hiddenFileInput" type="file" accept=".srt,.mp3,.m4a,.wav,.flac,.ogg,.opus,.mp4,.mkv,.webm,.mov,.aac,.ts,.m2ts" hidden>
+      </div>
+
+      <div class="option-row">
+        <div>
+          <div class="option-label">字幕输出格式</div>
+          <div class="option-sub">自动使用 UTF-8 BOM 编码，兼容芝杜与各类电视播放器</div>
+        </div>
+        <div class="segmented" role="tablist" aria-label="字幕输出格式">
+          <button type="button" id="optBilingual" class="active">中英双语</button>
+          <button type="button" id="optZhOnly">仅中文</button>
+        </div>
+      </div>
+
+      <div class="option-row">
+        <div>
+          <div class="option-label">字幕断句节奏</div>
+          <div class="option-sub">控制单条字幕时长与字数，避免电视一次显示过长（德语/小语种推荐在「本地模型」切 gemma4:e4b 或 qwen3:8b）</div>
+        </div>
+        <div class="segmented" role="tablist" aria-label="字幕断句节奏">
+          <button type="button" data-pacing-opt="compact">紧凑短句</button>
+          <button type="button" data-pacing-opt="standard" class="active">标准影视</button>
+          <button type="button" data-pacing-opt="relaxed">宽松长句</button>
+        </div>
+      </div>
+
+      <div class="option-row" style="flex-direction: column; align-items: stretch; gap: 0;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px;">
+          <div>
+            <div class="option-label">芝杜 / NAS 自动回写 (SMB)</div>
+            <div class="option-sub">算完直接写回电视硬盘原视频同目录，绕开安卓权限限制</div>
+          </div>
+          <div class="segmented" role="tablist" aria-label="SMB 自动回写">
+            <button type="button" id="smbToggleOn" class="active">开启</button>
+            <button type="button" id="smbToggleOff">关闭</button>
+          </div>
+        </div>
+        <div class="smb-fields" id="smbFields">
+          <input class="smb-input full" id="smbRootInput" type="text" placeholder="留空自动探测 \\电视IP\Share，或填入自定义 UNC / 映射盘路径" autocomplete="off">
+          <input class="smb-input" id="smbUserInput" type="text" placeholder="可选 SMB 账号" autocomplete="off">
+          <input class="smb-input" id="smbPassInput" type="password" placeholder="一次性连接密码（不落盘保存）" autocomplete="new-password">
+        </div>
+        <div class="smb-actions" id="smbActions">
+          <span class="smb-status" id="smbStatusText">未测试连接</span>
+          <button type="button" class="smb-btn" id="smbSaveTestBtn">保存并测试</button>
+        </div>
+      </div>
+
+      <div class="selected-bar" id="selectedBar">
+        <div class="selected-path">
+          <strong id="selectedName"></strong>
+          <span id="selectedFullPath"></span>
+          <span class="inspect-hint" id="selectedZhHint" style="display:none;"></span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="smb-btn" id="extractZhBtn" style="display:none;">秒提官方中字</button>
+          <button type="button" class="primary-btn" id="runLocalBtn">立即生成</button>
+        </div>
+      </div>
+
+      <div class="online-sub-box">
+        <div class="option-label">网上现成中字搜索（L2 秒下）</div>
+        <div class="option-sub">先搜现成中字或双语字幕，下载后自动标准化为 UTF-8 BOM .zh.srt；搜不到再开 AI 啃生肉</div>
+        <div class="online-sub-head">
+          <input class="smb-input" id="onlineSubQueryInput" type="text" placeholder="输入剧名/电影名或影片文件名（选中本机影片会自动填入）" autocomplete="off" style="flex:1;">
+          <button type="button" class="smb-btn" id="onlineSubSearchBtn">搜网上中字</button>
+        </div>
+        <div class="online-sub-list" id="onlineSubList" style="display:none;"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>节点与算力状态</h2>
+        <button type="button" class="text-action" id="refreshBtn">刷新状态</button>
+      </div>
+
+      <ul class="spec-list">
+        <li class="spec-row">
+          <span class="spec-key">局域网连接</span>
+          <span class="spec-val tabular">
+            <button type="button" class="copy-inline tabular" id="lanCopyVal">检测中</button>
+          </span>
+        </li>
+        <li class="spec-row">
+          <span class="spec-key">语音听写引擎</span>
+          <span class="spec-val" id="asrVal">检测中</span>
+        </li>
+        <li class="spec-row">
+          <span class="spec-key">上下文翻译模型</span>
+          <span class="spec-val" id="llmVal">检测中</span>
+        </li>
+        <li class="spec-row">
+          <span class="spec-key">音视频解码组件</span>
+          <span class="spec-val" id="ffVal">检测中</span>
+        </li>
+        <li class="spec-row">
+          <span class="spec-key">电视端自动发现</span>
+          <span class="spec-val tabular" id="udpVal">UDP 18768</span>
+        </li>
+      </ul>
+
+      <div class="jobs-block">
+        <div class="section-head">
+          <h2>任务流水线</h2>
+          <span class="option-sub tabular" id="jobsSummary">空闲</span>
+        </div>
+        <div id="jobsList" class="job-empty">暂无任务。从左侧选择影片，或直接在电视端发起任务。</div>
+      </div>
+    </section>
+  </main>
+  </div>
+
+  <div class="view-panel" id="viewModels">
+    <div class="wide-panel">
+      <section class="panel">
+        <div class="section-head">
+          <h1 style="margin:0;">本地模型与硬件推荐</h1>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="smb-btn" id="installOllamaBtn" style="display:none;">一键安装 Ollama</button>
+            <button type="button" class="text-action" id="refreshCatalogBtn">刷新硬件与模型</button>
+          </div>
+        </div>
+        <div class="hw-banner">
+          <div class="hw-line" id="hwSummaryText">正在探测本机硬件配置...</div>
+          <div class="hw-reason" id="hwReasonText">依据 CPU、内存与显存给出推荐，你可自由选择任意模型。</div>
+        </div>
+        <div id="ollamaInstallProg" class="option-sub" style="display:none;margin-bottom:12px;"></div>
+        <div class="sub-section-title first">语音识别模型 (ASR)</div>
+        <div class="option-sub" id="asrRecReasonText" style="margin-bottom:8px;">依据硬件给出推荐，你可自由下载并切换 Qwen3 或 Whisper 系列。</div>
+        <div id="asrCatalogList" class="job-empty">加载 ASR 模型目录中...</div>
+
+        <div class="sub-section-title">翻译 / 润色模型 (LLM · Ollama)</div>
+        <div id="modelsCatalogList" class="job-empty">加载模型目录中...</div>
+      </section>
+    </div>
+  </div>
+
+  <div class="view-panel" id="viewApi">
+    <div class="wide-panel">
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h1 style="margin:0;">API 接口与云端翻译</h1>
+            <p class="lead-desc" style="margin:6px 0 0;">与本地语音输入法同源的 OpenAI 兼容服务商目录。API Key 使用 Windows DPAPI 本机加密存储，绝不明文落盘。</p>
+          </div>
+          <div class="segmented" role="tablist" aria-label="翻译后端">
+            <button type="button" id="backendOllamaBtn" class="active">本地 Ollama</button>
+            <button type="button" id="backendApiBtn">API 翻译</button>
+          </div>
+        </div>
+
+        <div class="preset-grid" id="apiPresetChips"></div>
+
+        <div class="api-grid">
+          <div>
+            <label class="field-lbl" for="apiBaseUrlInput">Base URL 接口地址</label>
+            <input class="smb-input" id="apiBaseUrlInput" type="text" placeholder="https://api.deepseek.com/v1" autocomplete="off">
+          </div>
+          <div>
+            <label class="field-lbl" for="apiModelInput">模型名称</label>
+            <input class="smb-input" id="apiModelInput" type="text" placeholder="deepseek-chat" autocomplete="off">
+          </div>
+          <div class="full">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label class="field-lbl" for="apiKeyInput">API Key（本地接口可留空，已保存密钥仅显示掩码）</label>
+              <span class="option-sub tabular" id="apiKeyMaskHint"></span>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input class="smb-input" id="apiKeyInput" type="password" placeholder="输入新密钥覆盖保存（留空保留现有密钥）" autocomplete="new-password">
+              <button type="button" class="smb-btn" id="apiClearKeyBtn">清除密钥</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="smb-actions" style="margin-top:16px;">
+          <span class="smb-status" id="apiStatusText">当前使用本地 Ollama 翻译</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="smb-btn" id="apiTestBtn">测试连接与延迟</button>
+            <button type="button" class="primary-btn" id="apiSaveBtn" style="height:34px;padding:0 16px;">保存并启用 API</button>
+          </div>
+        </div>
+        <div class="modal-notes" id="apiTestSample" style="display:none;"></div>
+      </section>
+
+      <section class="panel" style="margin-top:16px;">
+        <div class="section-head">
+          <div>
+            <h2 style="margin:0;font-size:var(--fs-lg);">云端语音识别 (ASR) API</h2>
+            <p class="lead-desc" style="margin:6px 0 0;">与翻译 API 对称。支持 Groq / SiliconFlow / OpenAI 等 Whisper 兼容接口，Key 经 DPAPI 本机加密。</p>
+          </div>
+          <div class="segmented" role="tablist" aria-label="ASR 后端">
+            <button type="button" id="asrBackendLocalBtn" class="active">本地 ASR</button>
+            <button type="button" id="asrBackendApiBtn">云端 ASR</button>
+          </div>
+        </div>
+
+        <div class="preset-grid" id="asrApiPresetChips"></div>
+
+        <div class="api-grid">
+          <div>
+            <label class="field-lbl" for="asrApiBaseUrlInput">Base URL 接口地址</label>
+            <input class="smb-input" id="asrApiBaseUrlInput" type="text" placeholder="https://api.groq.com/openai/v1" autocomplete="off">
+          </div>
+          <div>
+            <label class="field-lbl" for="asrApiModelInput">模型名称</label>
+            <input class="smb-input" id="asrApiModelInput" type="text" placeholder="whisper-large-v3-turbo" autocomplete="off">
+          </div>
+          <div class="full">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label class="field-lbl" for="asrApiKeyInput">API Key（已保存密钥仅显示掩码）</label>
+              <span class="option-sub tabular" id="asrApiKeyMaskHint"></span>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input class="smb-input" id="asrApiKeyInput" type="password" placeholder="输入新密钥覆盖保存（留空保留现有密钥）" autocomplete="new-password">
+              <button type="button" class="smb-btn" id="asrApiClearKeyBtn">清除密钥</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="smb-actions" style="margin-top:16px;">
+          <span class="smb-status" id="asrApiStatusText">当前使用本地 ASR 识别</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="smb-btn" id="asrApiTestBtn">测试连接与延迟</button>
+            <button type="button" class="primary-btn" id="asrApiSaveBtn" style="height:34px;padding:0 16px;">保存并启用云端 ASR</button>
+          </div>
+        </div>
+
+        <details style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
+          <summary style="cursor:pointer;font-size:var(--fs-sm);font-weight:600;color:var(--text-secondary);">可选扩展：在线字幕源 Assrt（伪射手）Token</summary>
+          <p class="option-sub" style="margin:6px 0 10px;">默认已内置免 Key 字幕源；如需更多冷门译制字幕，可填入自备 Assrt Token（DPAPI 加密保存）。</p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input class="smb-input" id="assrtTokenInput" type="password" placeholder="输入 Assrt Token（留空不变）" autocomplete="new-password" style="flex:1;min-width:200px;">
+            <span class="option-sub tabular" id="assrtTokenMaskHint"></span>
+            <button type="button" class="smb-btn" id="assrtSaveBtn">保存 Token</button>
+            <button type="button" class="text-action danger" id="assrtClearBtn">清除</button>
+          </div>
+        </details>
+      </section>
+    </div>
+  </div>
+
+  <div class="palette-backdrop" id="updateBackdrop" role="dialog" aria-modal="true" aria-label="版本更新">
+    <div class="modal-card">
+      <h3>LiveSub 版本更新</h3>
+      <div class="modal-meta tabular" id="updateVersionMeta">PC 节点: v0.4.0 | TV 配套: v0.4.0-demo</div>
+      <div class="modal-meta" id="updateMessage" style="margin-top:8px;">点击下方按钮检查更新。</div>
+      <div class="modal-notes" id="updateNotesBox" style="display:none;"></div>
+      <div style="margin-top:12px;">
+        <label class="field-lbl" for="updateManifestInput">可选远端更新源（HTTPS GitHub Releases 或 JSON 清单地址）</label>
+        <input class="smb-input" id="updateManifestInput" type="text" placeholder="留空表示当前为本地内测版" autocomplete="off">
+      </div>
+      <div class="modal-actions">
+        <a class="smb-btn" id="updateDownloadLink" href="#" target="_blank" rel="noopener" style="display:none;align-items:center;text-decoration:none;">前往下载</a>
+        <button type="button" class="smb-btn" id="updateCloseBtn">关闭</button>
+        <button type="button" class="primary-btn" id="updateCheckNowBtn" style="height:34px;padding:0 16px;">立即检查更新</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <div class="palette-backdrop" id="paletteBackdrop" role="dialog" aria-modal="true" aria-label="快捷命令面板">
+    <div class="palette">
+      <input id="paletteInput" type="text" placeholder="搜索命令或操作..." autocomplete="off">
+      <div class="palette-list" id="paletteList"></div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  let bilingual = true;
+  let selectedLocalPath = "";
+  let currentLanUrl = "";
+  let paletteIndex = 0;
+
+  const root = document.documentElement;
+  const topbar = document.getElementById("topbar");
+  const headerAddrBtn = document.getElementById("headerAddrBtn");
+  const lanCopyVal = document.getElementById("lanCopyVal");
+  const asrVal = document.getElementById("asrVal");
+  const llmVal = document.getElementById("llmVal");
+  const ffVal = document.getElementById("ffVal");
+  const jobsList = document.getElementById("jobsList");
+  const jobsSummary = document.getElementById("jobsSummary");
+  const dropzone = document.getElementById("dropzone");
+  const pickNativeBtn = document.getElementById("pickNativeBtn");
+  const uploadFallbackBtn = document.getElementById("uploadFallbackBtn");
+  const hiddenFileInput = document.getElementById("hiddenFileInput");
+  const selectedBar = document.getElementById("selectedBar");
+  const selectedName = document.getElementById("selectedName");
+  const selectedFullPath = document.getElementById("selectedFullPath");
+  const runLocalBtn = document.getElementById("runLocalBtn");
+  const optBilingual = document.getElementById("optBilingual");
+  const optZhOnly = document.getElementById("optZhOnly");
+  const refreshBtn = document.getElementById("refreshBtn");
+  const shutdownBtn = document.getElementById("shutdownBtn");
+  const cmdBtn = document.getElementById("cmdBtn");
+  const toastStack = document.getElementById("toastStack");
+  const paletteBackdrop = document.getElementById("paletteBackdrop");
+  const paletteInput = document.getElementById("paletteInput");
+  const paletteList = document.getElementById("paletteList");
+
+  function toast(msg, kind = "") {
+    const el = document.createElement("div");
+    el.className = "toast" + (kind ? " " + kind : "");
+    el.textContent = msg;
+    toastStack.appendChild(el);
+    requestAnimationFrame(() => el.classList.add("show"));
+    setTimeout(() => {
+      el.classList.remove("show");
+      setTimeout(() => el.remove(), 240);
+    }, 2800);
+  }
+
+  function applyTheme(mode) {
+    root.setAttribute("data-theme", mode);
+    localStorage.setItem("livesub_theme", mode);
+    document.querySelectorAll("[data-theme-opt]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.themeOpt === mode);
+    });
+  }
+
+  document.querySelectorAll("[data-theme-opt]").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.themeOpt));
+  });
+  applyTheme(localStorage.getItem("livesub_theme") || "auto");
+
+  window.addEventListener("scroll", () => {
+    topbar.classList.toggle("scrolled", window.scrollY > 4);
+  }, { passive: true });
+
+  optBilingual.addEventListener("click", () => {
+    bilingual = true;
+    optBilingual.classList.add("active");
+    optZhOnly.classList.remove("active");
+  });
+  optZhOnly.addEventListener("click", () => {
+    bilingual = false;
+    optZhOnly.classList.add("active");
+    optBilingual.classList.remove("active");
+  });
+
+  async function copyLanAddress() {
+    if (!currentLanUrl) return;
+    try {
+      await navigator.clipboard.writeText(currentLanUrl);
+      toast("已复制局域网地址: " + currentLanUrl, "ok");
+    } catch {
+      toast("请手动复制: " + currentLanUrl);
+    }
+  }
+  headerAddrBtn.addEventListener("click", copyLanAddress);
+  lanCopyVal.addEventListener("click", copyLanAddress);
+
+  function stageLabel(stage) {
+    switch (stage) {
+      case "queued": return "排队中";
+      case "extracting": return "提取字幕或音轨";
+      case "transcribing": return "语音听写中";
+      case "translating": return "上下文精翻中";
+      case "done": return "已完成";
+      case "failed": return "执行失败";
+      default: return stage;
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderProbe(p) {
+    const ip = (p.lan_ips && p.lan_ips.length) ? p.lan_ips[0] : "127.0.0.1";
+    currentLanUrl = `http://${ip}:${p.http_port}`;
+    headerAddrBtn.textContent = `${p.node_name} · ${ip}:${p.http_port}`;
+    lanCopyVal.textContent = `${ip}:${p.http_port}`;
+
+    const asr = (p.capabilities && p.capabilities.asr) || [];
+    const llm = (p.capabilities && p.capabilities.translate) || [];
+    const hasFf = !!(p.capabilities && p.capabilities.extract_media);
+
+    asrVal.textContent = asr.length ? asr[0] : "未检测到模型";
+    asrVal.className = "spec-val " + (asr.length ? "ok" : "warn");
+
+    llmVal.textContent = llm.length ? llm[0].replace("ollama:", "") : "未就绪";
+    llmVal.className = "spec-val " + (llm.length ? "ok" : "warn");
+
+    ffVal.textContent = hasFf ? "已就绪" : "缺失 ffmpeg";
+    ffVal.className = "spec-val " + (hasFf ? "ok" : "warn");
+  }
+
+  function renderJobs(jobs) {
+    const activeCount = jobs.filter((j) => j.stage !== "done" && j.stage !== "failed").length;
+    jobsSummary.textContent = activeCount > 0 ? `处理中 ${activeCount} 项` : (jobs.length ? `共 ${jobs.length} 项记录` : "空闲");
+
+    if (!jobs.length) {
+      jobsList.className = "job-empty";
+      jobsList.textContent = "暂无任务。从左侧选择影片，或直接在电视端发起任务。";
+      return;
+    }
+
+    jobsList.className = "";
+    jobsList.innerHTML = jobs.map((j) => {
+      const cls = j.stage === "done" ? "done" : (j.stage === "failed" ? "failed" : "");
+      const sec = (j.elapsed_ms / 1000).toFixed(1) + "s";
+      const rightAction = j.stage === "done"
+        ? (j.sidecar_path
+            ? `<a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.srt">另存字幕</a>`
+            : `<a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.srt">下载 .zh.srt</a>`)
+        : "";
+      const detail = j.sidecar_path
+        ? (j.sidecar_path.startsWith("\\\\") ? `已 SMB 直写至 ${j.sidecar_path}` : `已保存至 ${j.sidecar_path}`)
+        : (j.detail || "");
+      return `
+        <div class="job-item">
+          <div class="job-top">
+            <span class="job-title" title="${escapeHtml(j.title)}">${escapeHtml(j.title)}</span>
+            <span class="job-meta tabular">${stageLabel(j.stage)} · ${j.progress}% · ${sec}</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill ${cls}" style="width:${Math.max(2, Math.min(100, j.progress))}%"></div>
+          </div>
+          <div class="job-detail">
+            <span title="${escapeHtml(detail)}">${escapeHtml(detail)}</span>
+            ${rightAction}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function poll() {
+    try {
+      const [pRes, jRes] = await Promise.all([
+        fetch("/v1/probe"),
+        fetch("/v1/jobs"),
+      ]);
+      if (pRes.ok) renderProbe(await pRes.json());
+      if (jRes.ok) renderJobs(await jRes.json());
+    } catch {
+      headerAddrBtn.textContent = "服务已断开";
+    }
+  }
+
+  const selectedZhHint = document.getElementById("selectedZhHint");
+  const extractZhBtn = document.getElementById("extractZhBtn");
+  const onlineSubQueryInput = document.getElementById("onlineSubQueryInput");
+  const onlineSubSearchBtn = document.getElementById("onlineSubSearchBtn");
+  const onlineSubList = document.getElementById("onlineSubList");
+  let detectedZhStreamIndex = null;
+
+  async function inspectSelectedVideo(path) {
+    detectedZhStreamIndex = null;
+    selectedZhHint.style.display = "none";
+    extractZhBtn.style.display = "none";
+    try {
+      const r = await fetch("/v1/subtitles/inspect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path }),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.has_official_zh && d.best_zh_index !== null && d.best_zh_index !== undefined) {
+        detectedZhStreamIndex = d.best_zh_index;
+        selectedZhHint.textContent = `检测到内嵌官方完整中文字幕轨 (#${d.best_zh_index})，可直接秒提，无需跑 AI`;
+        selectedZhHint.style.display = "block";
+        extractZhBtn.style.display = "inline-flex";
+      }
+    } catch {}
+  }
+
+  async function extractOfficialZhNow() {
+    if (!selectedLocalPath || detectedZhStreamIndex === null) return;
+    extractZhBtn.disabled = true;
+    try {
+      const r = await fetch("/v1/subtitles/extract-embedded", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: selectedLocalPath, stream_index: detectedZhStreamIndex }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        toast(`已秒提官方中字 (${d.subtitle_count} 条)` + (d.written_path ? ` → ${d.written_path}` : ""), "ok");
+      } else {
+        toast(d.error || "提取失败", "err");
+      }
+    } finally {
+      extractZhBtn.disabled = false;
+    }
+  }
+  extractZhBtn.addEventListener("click", extractOfficialZhNow);
+
+  async function searchOnlineSubtitles() {
+    const query = onlineSubQueryInput.value.trim();
+    if (!query) {
+      toast("请先输入片名或文件名", "err");
+      return;
+    }
+    onlineSubSearchBtn.disabled = true;
+    onlineSubList.style.display = "flex";
+    onlineSubList.innerHTML = `<div class="option-sub">正在搜索网上现成中字...</div>`;
+    try {
+      const r = await fetch("/v1/subtitles/online/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query }),
+      });
+      const d = await r.json();
+      const items = (d.items || []).slice(0, 8);
+      if (!items.length) {
+        onlineSubList.innerHTML = `<div class="option-sub">未搜到匹配的现成字幕，可直接点击「立即生成」走本地 AI 啃生肉。</div>`;
+        return;
+      }
+      onlineSubList.innerHTML = items.map((it, idx) => `
+        <div class="online-sub-item">
+          <div class="online-sub-meta">
+            <div class="online-sub-title" title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</div>
+            <div class="online-sub-tags">
+              <span class="model-pill ${it.is_bilingual ? "ok" : (it.is_zh ? "rec" : "")}">${escapeHtml(it.language_label)}</span>
+              <span class="model-pill tabular">${escapeHtml((it.ext || "srt").toUpperCase())}</span>
+              <span class="model-pill">${escapeHtml(it.source)}</span>
+            </div>
+          </div>
+          <button type="button" class="smb-btn" data-dl-idx="${idx}">下载保存</button>
+        </div>
+      `).join("");
+      onlineSubList.querySelectorAll("[data-dl-idx]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const item = items[Number(btn.dataset.dlIdx)];
+          if (!item) return;
+          btn.disabled = true;
+          btn.textContent = "下载中...";
+          try {
+            const dr = await fetch("/v1/subtitles/online/download", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                url: item.download_url,
+                ext: item.ext,
+                local_video_path: selectedLocalPath || "",
+                return_srt: true,
+              }),
+            });
+            const dd = await dr.json();
+            if (!dd.ok) {
+              toast(dd.error || "下载失败", "err");
+              return;
+            }
+            if (dd.written_path) {
+              toast(`已保存到原视频同目录 (${dd.subtitle_count} 条)`, "ok");
+            } else if (dd.srt_text) {
+              const blob = new Blob([dd.srt_text], { type: "text/plain;charset=utf-8" });
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(blob);
+              const safeBase = (selectedLocalPath
+                ? (selectedLocalPath.split(/[\\/]/).pop() || item.title).replace(/\.[^.]+$/, "")
+                : item.title.replace(/\.[^.]+$/, "")).replace(/[\\/:*?"<>|]/g, "_");
+              a.download = `${safeBase}.zh.srt`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+              toast(`已下载标准 UTF-8 中字 (${dd.subtitle_count} 条)`, "ok");
+            }
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "下载保存";
+          }
+        });
+      });
+    } catch {
+      onlineSubList.innerHTML = `<div class="option-sub">搜索请求失败，请检查节点状态。</div>`;
+    } finally {
+      onlineSubSearchBtn.disabled = false;
+    }
+  }
+  onlineSubSearchBtn.addEventListener("click", searchOnlineSubtitles);
+
+  async function pickNativeFile() {
+    pickNativeBtn.disabled = true;
+    try {
+      const r = await fetch("/v1/pick-file", { method: "POST" });
+      if (!r.ok) {
+        toast("无法打开系统文件选择框", "err");
+        return;
+      }
+      const data = await r.json();
+      if (data.cancelled || !data.path) return;
+      selectedLocalPath = data.path;
+      const name = data.path.split(/[\\/]/).pop() || data.path;
+      selectedName.textContent = name;
+      selectedFullPath.textContent = `输出同目录同名 .zh.srt (${data.path})`;
+      selectedBar.classList.add("visible");
+      if (!name.toLowerCase().endsWith(".srt")) {
+        onlineSubQueryInput.value = name;
+        inspectSelectedVideo(data.path);
+      } else {
+        selectedZhHint.style.display = "none";
+        extractZhBtn.style.display = "none";
+      }
+      toast("已选中文件，可先查官方中字或点击「立即生成」", "ok");
+    } catch {
+      toast("打开文件对话框失败", "err");
+    } finally {
+      pickNativeBtn.disabled = false;
+    }
+  }
+
+  async function submitLocalPath() {
+    if (!selectedLocalPath) return;
+    runLocalBtn.disabled = true;
+    try {
+      const r = await fetch("/v1/jobs/from-path", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: selectedLocalPath,
+          target_lang: "zh",
+          bilingual,
+          write_sidecar: true,
+        }),
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        toast(err.error || "提交任务失败", "err");
+        return;
+      }
+      selectedBar.classList.remove("visible");
+      selectedLocalPath = "";
+      toast("任务已加入串行队列", "ok");
+      poll();
+    } finally {
+      runLocalBtn.disabled = false;
+    }
+  }
+
+  async function uploadFileObject(f) {
+    if (!f) return;
+    const lower = f.name.toLowerCase();
+    try {
+      if (lower.endsWith(".srt")) {
+        const text = await f.text();
+        const r = await fetch("/v1/jobs/translate-srt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: f.name, srt: text, target_lang: "zh", bilingual }),
+        });
+        if (!r.ok) throw new Error("提交字幕失败");
+      } else {
+        const ext = lower.includes(".") ? lower.split(".").pop() : "bin";
+        const r = await fetch("/v1/jobs/from-audio", {
+          method: "POST",
+          headers: {
+            "X-Title": encodeURIComponent(f.name),
+            "X-Ext": ext,
+            "X-Target-Lang": "zh",
+            "X-Bilingual": bilingual ? "1" : "0",
+          },
+          body: f,
+        });
+        if (!r.ok) throw new Error("上传失败（单文件上限 256MB）");
+      }
+      toast("已上传并加入队列: " + f.name, "ok");
+      poll();
+    } catch (e) {
+      toast(e.message || "文件上传失败", "err");
+    }
+  }
+
+  pickNativeBtn.addEventListener("click", pickNativeFile);
+  runLocalBtn.addEventListener("click", submitLocalPath);
+  uploadFallbackBtn.addEventListener("click", () => hiddenFileInput.click());
+  hiddenFileInput.addEventListener("change", () => {
+    const f = hiddenFileInput.files && hiddenFileInput.files[0];
+    if (f) uploadFileObject(f);
+    hiddenFileInput.value = "";
+  });
+
+  ["dragenter", "dragover"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+  });
+  ["dragleave", "drop"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+    });
+  });
+  dropzone.addEventListener("drop", (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) uploadFileObject(f);
+  });
+
+  async function refreshCapabilities() {
+    refreshBtn.disabled = true;
+    try {
+      const r = await fetch("/v1/refresh", { method: "POST" });
+      if (r.ok) {
+        renderProbe(await r.json());
+        toast("已刷新模型与硬件状态", "ok");
+      }
+    } finally {
+      refreshBtn.disabled = false;
+    }
+  }
+  refreshBtn.addEventListener("click", refreshCapabilities);
+
+  async function shutdownService() {
+    if (!confirm("退出后电视端将暂时无法发现本机算力节点，确定退出吗？")) return;
+    try {
+      await fetch("/v1/shutdown", { method: "POST" });
+      toast("正在退出算力服务...");
+      setTimeout(() => window.close(), 300);
+    } catch {
+      toast("退出请求发送失败", "err");
+    }
+  }
+  shutdownBtn.addEventListener("click", shutdownService);
+
+  // Command palette (cmdk-style)
+  const commands = [
+    { label: "切换到工作台", hint: "字幕任务", run: () => switchTab("workspace") },
+    { label: "切换到本地模型选择器", hint: "下载与硬件推荐", run: () => switchTab("models") },
+    { label: "切换到 API 接口配置", hint: "DeepSeek / Gemini / Qwen", run: () => switchTab("api") },
+    { label: "检查版本更新", hint: "v0.5.1", run: () => openUpdateModal() },
+    { label: "选择本机影片或字幕", hint: "就地输出 .zh.srt", run: pickNativeFile },
+    { label: "上传文件到节点", hint: "≤256MB", run: () => hiddenFileInput.click() },
+    { label: "复制局域网节点地址", hint: "供电视端连接", run: copyLanAddress },
+    { label: "刷新模型与硬件状态", hint: "探测 Ollama 与 ffmpeg", run: refreshCapabilities },
+    { label: "切换浅色外观", hint: "Gallery Light", run: () => applyTheme("light") },
+    { label: "切换深色外观", hint: "Obsidian Dark", run: () => applyTheme("dark") },
+    { label: "切换跟随系统外观", hint: "Auto", run: () => applyTheme("auto") },
+    { label: "退出算力服务", hint: "关闭后台节点", run: shutdownService },
+  ];
+
+  function renderPalette() {
+    const q = paletteInput.value.trim().toLowerCase();
+    const matched = commands.filter((c) => c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q));
+    if (paletteIndex >= matched.length) paletteIndex = 0;
+    paletteList.innerHTML = matched.map((c, idx) => `
+      <button type="button" class="palette-item ${idx === paletteIndex ? "selected" : ""}" data-cmd-idx="${idx}">
+        <span>${escapeHtml(c.label)}</span>
+        <span class="palette-hint">${escapeHtml(c.hint)}</span>
+      </button>
+    `).join("");
+    paletteList.querySelectorAll(".palette-item").forEach((el) => {
+      el.addEventListener("click", () => {
+        const item = matched[Number(el.dataset.cmdIdx)];
+        closePalette();
+        if (item) item.run();
+      });
+    });
+    return matched;
+  }
+
+  function openPalette() {
+    paletteBackdrop.classList.add("open");
+    paletteInput.value = "";
+    paletteIndex = 0;
+    renderPalette();
+    paletteInput.focus();
+  }
+  function closePalette() {
+    paletteBackdrop.classList.remove("open");
+  }
+
+  cmdBtn.addEventListener("click", openPalette);
+  paletteBackdrop.addEventListener("click", (e) => {
+    if (e.target === paletteBackdrop) closePalette();
+  });
+  paletteInput.addEventListener("input", () => {
+    paletteIndex = 0;
+    renderPalette();
+  });
+  paletteInput.addEventListener("keydown", (e) => {
+    const matched = renderPalette();
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      paletteIndex = matched.length ? (paletteIndex + 1) % matched.length : 0;
+      renderPalette();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      paletteIndex = matched.length ? (paletteIndex - 1 + matched.length) % matched.length : 0;
+      renderPalette();
+    } else if (e.key === "Enter" && matched[paletteIndex]) {
+      e.preventDefault();
+      const item = matched[paletteIndex];
+      closePalette();
+      item.run();
+    } else if (e.key === "Escape") {
+      closePalette();
+    }
+  });
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (paletteBackdrop.classList.contains("open")) closePalette();
+      else openPalette();
+    } else if (e.key === "Escape" && paletteBackdrop.classList.contains("open")) {
+      closePalette();
+    }
+  });
+
+  const smbToggleOn = document.getElementById("smbToggleOn");
+  const smbToggleOff = document.getElementById("smbToggleOff");
+  const smbFields = document.getElementById("smbFields");
+  const smbActions = document.getElementById("smbActions");
+  const smbRootInput = document.getElementById("smbRootInput");
+  const smbUserInput = document.getElementById("smbUserInput");
+  const smbPassInput = document.getElementById("smbPassInput");
+  const smbStatusText = document.getElementById("smbStatusText");
+  const smbSaveTestBtn = document.getElementById("smbSaveTestBtn");
+  let smbEnabled = true;
+
+  function applySmbToggle(enabled) {
+    smbEnabled = !!enabled;
+    smbToggleOn.classList.toggle("active", smbEnabled);
+    smbToggleOff.classList.toggle("active", !smbEnabled);
+    smbFields.style.opacity = smbEnabled ? "1" : "0.55";
+  }
+
+  async function loadSmbConfig() {
+    try {
+      const r = await fetch("/v1/smb/config");
+      if (!r.ok) return;
+      const d = await r.json();
+      applySmbToggle(d.enabled);
+      smbRootInput.value = d.root_path || "";
+      smbUserInput.value = d.username || "";
+      if (d.last_tv_ip && !d.root_path) {
+        smbStatusText.textContent = `自动探测目标：\\\\${d.last_tv_ip}\\Share`;
+      }
+    } catch {}
+  }
+
+  async function saveAndTestSmb() {
+    smbSaveTestBtn.disabled = true;
+    smbStatusText.className = "smb-status";
+    smbStatusText.textContent = "正在保存并测试连接...";
+    try {
+      const saveRes = await fetch("/v1/smb/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: smbEnabled,
+          root_path: smbRootInput.value.trim(),
+          username: smbUserInput.value.trim(),
+          password: smbPassInput.value,
+        }),
+      });
+      const saveData = await saveRes.json();
+      smbPassInput.value = "";
+      if (!saveRes.ok || saveData.ok === false) {
+        const msg = saveData.connect_msg || saveData.error || "保存 SMB 配置失败";
+        smbStatusText.className = "smb-status err";
+        smbStatusText.textContent = msg;
+        toast(msg, "err");
+        return;
+      }
+      if (!smbEnabled) {
+        smbStatusText.className = "smb-status";
+        smbStatusText.textContent = "已关闭 SMB 自动回写";
+        toast("已关闭 SMB 自动回写", "ok");
+        return;
+      }
+      const testRes = await fetch("/v1/smb/test", { method: "POST" });
+      const testData = await testRes.json();
+      smbStatusText.className = "smb-status " + (testData.ok ? "ok" : "err");
+      smbStatusText.textContent = testData.message || (testData.ok ? "连接成功" : "连接失败");
+      toast(smbStatusText.textContent, testData.ok ? "ok" : "err");
+    } catch (e) {
+      smbStatusText.className = "smb-status err";
+      smbStatusText.textContent = "请求失败，请检查节点状态";
+      toast("SMB 配置请求失败", "err");
+    } finally {
+      smbSaveTestBtn.disabled = false;
+    }
+  }
+
+  smbToggleOn.addEventListener("click", () => applySmbToggle(true));
+  smbToggleOff.addEventListener("click", () => applySmbToggle(false));
+  smbSaveTestBtn.addEventListener("click", saveAndTestSmb);
+
+  // ----- v0.4.0 Tabs, Models, API & Update -----
+  const tabBtns = document.querySelectorAll("[data-tab-opt]");
+  const viewMap = {
+    workspace: document.getElementById("viewWorkspace"),
+    models: document.getElementById("viewModels"),
+    api: document.getElementById("viewApi"),
+  };
+  let activeTab = "workspace";
+  let modelPollTimer = null;
+
+  function switchTab(tab) {
+    activeTab = tab;
+    tabBtns.forEach((b) => b.classList.toggle("active", b.dataset.tabOpt === tab));
+    Object.keys(viewMap).forEach((k) => {
+      if (viewMap[k]) viewMap[k].classList.toggle("active", k === tab);
+    });
+    if (tab === "models") {
+      loadAsrCatalog();
+      loadModelCatalog();
+      if (!modelPollTimer) modelPollTimer = setInterval(() => { loadAsrCatalog(); loadModelCatalog(); }, 2000);
+    } else if (modelPollTimer) {
+      clearInterval(modelPollTimer);
+      modelPollTimer = null;
+    }
+    if (tab === "api") {
+      loadApiConfig();
+      loadAsrApiConfig();
+    }
+  }
+  tabBtns.forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tabOpt)));
+
+  const hwSummaryText = document.getElementById("hwSummaryText");
+  const hwReasonText = document.getElementById("hwReasonText");
+  const installOllamaBtn = document.getElementById("installOllamaBtn");
+  const ollamaInstallProg = document.getElementById("ollamaInstallProg");
+  const refreshCatalogBtn = document.getElementById("refreshCatalogBtn");
+  const modelsCatalogList = document.getElementById("modelsCatalogList");
+
+  async function loadModelCatalog() {
+    try {
+      const r = await fetch("/v1/models/catalog");
+      if (!r.ok) return;
+      const d = await r.json();
+      const hw = d.hardware || {};
+      hwSummaryText.textContent = `${hw.cpu || "未知 CPU"} · ${hw.logical_cores || "?"} 核 · ${hw.ram_gb || "?"} GB 内存 · ${hw.gpu || "未知显卡"} (${hw.gpu_vram_gb || 0} GB)`;
+      hwReasonText.textContent = (hw.recommendation && hw.recommendation.reason) || "";
+      installOllamaBtn.style.display = hw.ollama_installed ? "none" : "inline-block";
+      if (d.ollama_install_state && d.ollama_install_state.status === "running") {
+        ollamaInstallProg.style.display = "block";
+        ollamaInstallProg.textContent = d.ollama_install_state.detail || "正在安装 Ollama...";
+      } else if (d.ollama_install_state && d.ollama_install_state.status === "failed") {
+        ollamaInstallProg.style.display = "block";
+        ollamaInstallProg.textContent = d.ollama_install_state.detail;
+      } else {
+        ollamaInstallProg.style.display = "none";
+      }
+
+      const list = d.models || [];
+      if (!list.length) {
+        modelsCatalogList.className = "job-empty";
+        modelsCatalogList.textContent = "暂无可用模型。";
+        return;
+      }
+      modelsCatalogList.className = "";
+      modelsCatalogList.innerHTML = list.map((m) => {
+        const pull = m.pull_state;
+        const pulling = pull && pull.status === "running";
+        const pills = [];
+        if (m.active) pills.push(`<span class="model-pill ok">当前默认</span>`);
+        if (m.recommended) pills.push(`<span class="model-pill rec">配置推荐</span>`);
+        if (m.installed) pills.push(`<span class="model-pill ok">已安装</span>`);
+        pills.push(`<span class="model-pill">${escapeHtml(m.tag)}</span>`);
+        pills.push(`<span class="model-pill tabular">${escapeHtml(m.size_label)}</span>`);
+        const actions = [];
+        if (m.installed && !m.active) {
+          actions.push(`<button type="button" class="smb-btn" data-m-select="${escapeHtml(m.id)}">设为默认</button>`);
+        }
+        if (!m.installed && !pulling) {
+          actions.push(`<button type="button" class="primary-btn" style="height:34px;padding:0 14px;" data-m-pull="${escapeHtml(m.id)}">下载模型</button>`);
+        }
+        if (m.installed && !m.active) {
+          actions.push(`<button type="button" class="text-action danger" data-m-del="${escapeHtml(m.id)}">删除</button>`);
+        }
+        const progHtml = pull ? `
+          <div class="model-prog">
+            <div class="progress-track"><div class="progress-fill ${pull.status === "done" ? "done" : (pull.status === "failed" ? "failed" : "")}" style="width:${Math.max(2, pull.percent || 0)}%"></div></div>
+            <div class="option-sub tabular">${escapeHtml(pull.detail || "")} (${pull.percent || 0}%)</div>
+          </div>` : "";
+        return `
+          <div class="model-row">
+            <div>
+              <div class="model-title-line">
+                <span class="model-name">${escapeHtml(m.name)}</span>
+                ${pills.join("")}
+              </div>
+              <div class="model-desc">${escapeHtml(m.description)}</div>
+            </div>
+            <div class="model-actions">${actions.join("")}</div>
+            ${progHtml}
+          </div>
+        `;
+      }).join("");
+
+      modelsCatalogList.querySelectorAll("[data-m-select]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const model = btn.dataset.mSelect;
+          const res = await fetch("/v1/models/select", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model }),
+          });
+          if (res.ok) {
+            toast("已切换默认本地模型: " + model, "ok");
+            loadModelCatalog();
+            poll();
+          }
+        });
+      });
+      modelsCatalogList.querySelectorAll("[data-m-pull]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const model = btn.dataset.mPull;
+          const res = await fetch("/v1/models/pull", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            toast("开始下载模型: " + model, "ok");
+            loadModelCatalog();
+          } else {
+            toast(data.error || "下载启动失败", "err");
+          }
+        });
+      });
+      modelsCatalogList.querySelectorAll("[data-m-del]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const model = btn.dataset.mDel;
+          if (!confirm(`确定删除本地模型 ${model} 吗？`)) return;
+          const res = await fetch("/v1/models/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            toast("已删除模型: " + model, "ok");
+            loadModelCatalog();
+          } else {
+            toast(data.error || "删除失败", "err");
+          }
+        });
+      });
+    } catch {}
+  }
+
+  const asrRecReasonText = document.getElementById("asrRecReasonText");
+  const asrCatalogList = document.getElementById("asrCatalogList");
+
+  async function loadAsrCatalog() {
+    try {
+      const r = await fetch("/v1/asr/catalog");
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.recommendation && d.recommendation.reason) {
+        asrRecReasonText.textContent = d.recommendation.reason;
+      }
+      const list = d.models || [];
+      if (!list.length) {
+        asrCatalogList.className = "job-empty";
+        asrCatalogList.textContent = "暂无 ASR 模型。";
+        return;
+      }
+      asrCatalogList.className = "";
+      asrCatalogList.innerHTML = list.map((m) => {
+        const pull = m.pull_state;
+        const pulling = pull && pull.status === "running";
+        const pills = [];
+        if (m.active) pills.push(`<span class="model-pill ok">当前默认</span>`);
+        if (m.recommended) pills.push(`<span class="model-pill rec">配置推荐</span>`);
+        if (m.installed) pills.push(`<span class="model-pill ok">已就绪</span>`);
+        pills.push(`<span class="model-pill">${escapeHtml(m.tag)}</span>`);
+        pills.push(`<span class="model-pill tabular">${escapeHtml(m.size_label)}</span>`);
+        const actions = [];
+        if (m.installed && !m.active) {
+          actions.push(`<button type="button" class="smb-btn" data-asr-select="${escapeHtml(m.id)}">设为默认</button>`);
+        }
+        if (!m.installed && !m.builtin && !pulling) {
+          actions.push(`<button type="button" class="primary-btn" style="height:34px;padding:0 14px;" data-asr-pull="${escapeHtml(m.id)}">下载模型</button>`);
+        }
+        if (m.installed && !m.builtin && !m.active) {
+          actions.push(`<button type="button" class="text-action danger" data-asr-del="${escapeHtml(m.id)}">删除</button>`);
+        }
+        const progHtml = pull ? `
+          <div class="model-prog">
+            <div class="progress-track"><div class="progress-fill ${pull.status === "done" ? "done" : (pull.status === "failed" ? "failed" : "")}" style="width:${Math.max(2, pull.percent || 0)}%"></div></div>
+            <div class="option-sub tabular">${escapeHtml(pull.detail || "")} (${pull.percent || 0}%)</div>
+          </div>` : "";
+        return `
+          <div class="model-row">
+            <div>
+              <div class="model-title-line">
+                <span class="model-name">${escapeHtml(m.name)}</span>
+                ${pills.join("")}
+              </div>
+              <div class="model-desc">${escapeHtml(m.description)}</div>
+            </div>
+            <div class="model-actions">${actions.join("")}</div>
+            ${progHtml}
+          </div>
+        `;
+      }).join("");
+
+      asrCatalogList.querySelectorAll("[data-asr-select]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const model = btn.dataset.asrSelect;
+          const res = await fetch("/v1/asr/select", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            toast("已切换默认 ASR 引擎: " + model, "ok");
+            loadAsrCatalog();
+            poll();
+          } else {
+            toast(data.error || "切换失败", "err");
+          }
+        });
+      });
+      asrCatalogList.querySelectorAll("[data-asr-pull]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const model = btn.dataset.asrPull;
+          const res = await fetch("/v1/asr/download", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            toast("开始后台下载 Whisper 模型: " + model, "ok");
+            loadAsrCatalog();
+          } else {
+            toast(data.error || "下载启动失败", "err");
+          }
+        });
+      });
+      asrCatalogList.querySelectorAll("[data-asr-del]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const model = btn.dataset.asrDel;
+          if (!confirm(`确定删除本地 ASR 模型 ${model} 吗？`)) return;
+          const res = await fetch("/v1/asr/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            toast("已删除 ASR 模型: " + model, "ok");
+            loadAsrCatalog();
+          } else {
+            toast(data.error || "删除失败", "err");
+          }
+        });
+      });
+    } catch {}
+  }
+
+  refreshCatalogBtn.addEventListener("click", async () => {
+    await fetch("/v1/refresh", { method: "POST" });
+    await Promise.all([loadAsrCatalog(), loadModelCatalog()]);
+    toast("已刷新硬件与模型列表", "ok");
+  });
+  installOllamaBtn.addEventListener("click", async () => {
+    const r = await fetch("/v1/models/install-ollama", { method: "POST" });
+    const d = await r.json();
+    toast(r.ok ? "正在后台安装 Ollama..." : (d.error || "安装失败"), r.ok ? "ok" : "err");
+    loadModelCatalog();
+  });
+
+  // API Providers tab
+  const backendOllamaBtn = document.getElementById("backendOllamaBtn");
+  const backendApiBtn = document.getElementById("backendApiBtn");
+  const apiPresetChips = document.getElementById("apiPresetChips");
+  const apiBaseUrlInput = document.getElementById("apiBaseUrlInput");
+  const apiModelInput = document.getElementById("apiModelInput");
+  const apiKeyInput = document.getElementById("apiKeyInput");
+  const apiKeyMaskHint = document.getElementById("apiKeyMaskHint");
+  const apiClearKeyBtn = document.getElementById("apiClearKeyBtn");
+  const apiTestBtn = document.getElementById("apiTestBtn");
+  const apiSaveBtn = document.getElementById("apiSaveBtn");
+  const apiStatusText = document.getElementById("apiStatusText");
+  const apiTestSample = document.getElementById("apiTestSample");
+  let apiPresets = [];
+  let apiSelectedPreset = "deepseek";
+  let apiBackendMode = "ollama";
+
+  function applyBackendToggle(mode) {
+    apiBackendMode = mode === "api" ? "api" : "ollama";
+    backendOllamaBtn.classList.toggle("active", apiBackendMode === "ollama");
+    backendApiBtn.classList.toggle("active", apiBackendMode === "api");
+  }
+
+  async function loadApiConfig() {
+    try {
+      const r = await fetch("/v1/api/config");
+      if (!r.ok) return;
+      const d = await r.json();
+      apiPresets = d.presets || [];
+      apiSelectedPreset = d.api_preset || "deepseek";
+      applyBackendToggle(d.llm_backend);
+      apiBaseUrlInput.value = d.api_base_url || "";
+      apiModelInput.value = d.api_model || "";
+      apiKeyMaskHint.textContent = d.has_key ? `已加密保存: ${d.key_mask}` : "未保存密钥";
+      apiStatusText.textContent = d.llm_backend === "api"
+        ? `当前使用 API 翻译 (${d.api_model})`
+        : "当前使用本地 Ollama 翻译";
+      apiPresetChips.innerHTML = apiPresets.map((p) => `
+        <button type="button" class="preset-chip ${p.id === apiSelectedPreset ? "active" : ""}" data-preset-id="${escapeHtml(p.id)}">
+          ${escapeHtml(p.label)}
+        </button>
+      `).join("");
+      apiPresetChips.querySelectorAll("[data-preset-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const p = apiPresets.find((x) => x.id === btn.dataset.presetId);
+          if (!p) return;
+          apiSelectedPreset = p.id;
+          apiPresetChips.querySelectorAll(".preset-chip").forEach((c) => c.classList.toggle("active", c.dataset.presetId === p.id));
+          if (p.base_url) apiBaseUrlInput.value = p.base_url;
+          if (p.model) apiModelInput.value = p.model;
+          apiKeyInput.value = "";
+          const hasSaved = (d.saved_presets || []).includes(p.id);
+          apiKeyMaskHint.textContent = hasSaved ? "该服务商已保存密钥" : "未保存密钥";
+        });
+      });
+    } catch {}
+  }
+
+  backendOllamaBtn.addEventListener("click", async () => {
+    applyBackendToggle("ollama");
+    await fetch("/v1/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ llm_backend: "ollama" }),
+    });
+    apiStatusText.className = "smb-status ok";
+    apiStatusText.textContent = "已切回本地 Ollama 翻译";
+    toast("已切回本地 Ollama 翻译", "ok");
+    poll();
+  });
+  backendApiBtn.addEventListener("click", () => applyBackendToggle("api"));
+
+  apiSaveBtn.addEventListener("click", async () => {
+    apiSaveBtn.disabled = true;
+    try {
+      const r = await fetch("/v1/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          llm_backend: "api",
+          api_preset: apiSelectedPreset,
+          api_base_url: apiBaseUrlInput.value.trim(),
+          api_model: apiModelInput.value.trim(),
+          api_key: apiKeyInput.value,
+        }),
+      });
+      const d = await r.json();
+      apiKeyInput.value = "";
+      if (r.ok && d.ok) {
+        apiStatusText.className = "smb-status ok";
+        apiStatusText.textContent = `已启用 API 翻译 (${apiModelInput.value.trim()})`;
+        toast("API 配置已 DPAPI 加密保存并启用", "ok");
+        loadApiConfig();
+        poll();
+      } else {
+        apiStatusText.className = "smb-status err";
+        apiStatusText.textContent = d.error || "保存失败";
+        toast(d.error || "保存失败", "err");
+      }
+    } finally {
+      apiSaveBtn.disabled = false;
+    }
+  });
+
+  apiClearKeyBtn.addEventListener("click", async () => {
+    await fetch("/v1/api/clear-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_preset: apiSelectedPreset }),
+    });
+    apiKeyInput.value = "";
+    toast("已清除该服务商密钥", "ok");
+    loadApiConfig();
+  });
+
+  apiTestBtn.addEventListener("click", async () => {
+    apiTestBtn.disabled = true;
+    apiStatusText.className = "smb-status";
+    apiStatusText.textContent = "正在测试 API 连接与翻译延迟...";
+    apiTestSample.style.display = "none";
+    try {
+      const r = await fetch("/v1/api/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_preset: apiSelectedPreset,
+          api_base_url: apiBaseUrlInput.value.trim(),
+          api_model: apiModelInput.value.trim(),
+          api_key: apiKeyInput.value,
+        }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        apiStatusText.className = "smb-status ok";
+        apiStatusText.textContent = `连接成功 · 延迟 ${d.latency_ms} ms`;
+        apiTestSample.style.display = "block";
+        apiTestSample.textContent = `测试原句: Stay low and watch the door, ¿entendido?\n模型译文: ${d.sample}`;
+        toast(`API 测速成功 (${d.latency_ms}ms)`, "ok");
+      } else {
+        apiStatusText.className = "smb-status err";
+        apiStatusText.textContent = d.error || "测试失败";
+        toast(d.error || "API 测试失败", "err");
+      }
+    } finally {
+      apiTestBtn.disabled = false;
+    }
+  });
+
+  // Cloud ASR API & optional Assrt token
+  const asrBackendLocalBtn = document.getElementById("asrBackendLocalBtn");
+  const asrBackendApiBtn = document.getElementById("asrBackendApiBtn");
+  const asrApiPresetChips = document.getElementById("asrApiPresetChips");
+  const asrApiBaseUrlInput = document.getElementById("asrApiBaseUrlInput");
+  const asrApiModelInput = document.getElementById("asrApiModelInput");
+  const asrApiKeyInput = document.getElementById("asrApiKeyInput");
+  const asrApiKeyMaskHint = document.getElementById("asrApiKeyMaskHint");
+  const asrApiClearKeyBtn = document.getElementById("asrApiClearKeyBtn");
+  const asrApiTestBtn = document.getElementById("asrApiTestBtn");
+  const asrApiSaveBtn = document.getElementById("asrApiSaveBtn");
+  const asrApiStatusText = document.getElementById("asrApiStatusText");
+  const assrtTokenInput = document.getElementById("assrtTokenInput");
+  const assrtTokenMaskHint = document.getElementById("assrtTokenMaskHint");
+  const assrtSaveBtn = document.getElementById("assrtSaveBtn");
+  const assrtClearBtn = document.getElementById("assrtClearBtn");
+  let asrApiPresets = [];
+  let asrApiSelectedPreset = "groq";
+
+  function applyAsrBackendToggle(mode) {
+    const isApi = mode === "api";
+    asrBackendLocalBtn.classList.toggle("active", !isApi);
+    asrBackendApiBtn.classList.toggle("active", isApi);
+  }
+
+  async function loadAsrApiConfig() {
+    try {
+      const r = await fetch("/v1/asr/api/config");
+      if (!r.ok) return;
+      const d = await r.json();
+      asrApiPresets = d.presets || [];
+      asrApiSelectedPreset = d.asr_api_preset || "groq";
+      applyAsrBackendToggle(d.asr_backend);
+      asrApiBaseUrlInput.value = d.asr_api_base_url || "";
+      asrApiModelInput.value = d.asr_api_model || "";
+      asrApiKeyMaskHint.textContent = d.has_key ? `已加密保存: ${d.key_mask}` : "未保存密钥";
+      assrtTokenMaskHint.textContent = d.assrt_has_token ? `已保存: ${d.assrt_token_mask}` : "未配置";
+      asrApiStatusText.textContent = d.asr_backend === "api"
+        ? `当前使用云端 ASR (${d.asr_api_model})`
+        : "当前使用本地 ASR 识别";
+      asrApiPresetChips.innerHTML = asrApiPresets.map((p) => `
+        <button type="button" class="preset-chip ${p.id === asrApiSelectedPreset ? "active" : ""}" data-asr-preset-id="${escapeHtml(p.id)}">
+          ${escapeHtml(p.label)}
+        </button>
+      `).join("");
+      asrApiPresetChips.querySelectorAll("[data-asr-preset-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const p = asrApiPresets.find((x) => x.id === btn.dataset.asrPresetId);
+          if (!p) return;
+          asrApiSelectedPreset = p.id;
+          asrApiPresetChips.querySelectorAll(".preset-chip").forEach((c) => c.classList.toggle("active", c.dataset.asrPresetId === p.id));
+          if (p.base_url) asrApiBaseUrlInput.value = p.base_url;
+          if (p.model) asrApiModelInput.value = p.model;
+          asrApiKeyInput.value = "";
+          const hasSaved = (d.saved_presets || []).includes(p.id);
+          asrApiKeyMaskHint.textContent = hasSaved ? "该服务商已保存密钥" : "未保存密钥";
+        });
+      });
+    } catch {}
+  }
+
+  asrBackendLocalBtn.addEventListener("click", async () => {
+    applyAsrBackendToggle("local");
+    await fetch("/v1/asr/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asr_backend: "local" }),
+    });
+    asrApiStatusText.className = "smb-status ok";
+    asrApiStatusText.textContent = "已切回本地 ASR 识别";
+    toast("已切回本地 ASR 识别", "ok");
+    poll();
+  });
+  asrBackendApiBtn.addEventListener("click", () => applyAsrBackendToggle("api"));
+
+  asrApiSaveBtn.addEventListener("click", async () => {
+    asrApiSaveBtn.disabled = true;
+    try {
+      const r = await fetch("/v1/asr/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          asr_backend: "api",
+          asr_api_preset: asrApiSelectedPreset,
+          asr_api_base_url: asrApiBaseUrlInput.value.trim(),
+          asr_api_model: asrApiModelInput.value.trim(),
+          asr_api_key: asrApiKeyInput.value,
+        }),
+      });
+      const d = await r.json();
+      asrApiKeyInput.value = "";
+      if (r.ok && d.ok) {
+        asrApiStatusText.className = "smb-status ok";
+        asrApiStatusText.textContent = `已启用云端 ASR (${asrApiModelInput.value.trim()})`;
+        toast("云端 ASR 配置已 DPAPI 加密保存并启用", "ok");
+        loadAsrApiConfig();
+        poll();
+      } else {
+        asrApiStatusText.className = "smb-status err";
+        asrApiStatusText.textContent = d.error || "保存失败";
+        toast(d.error || "保存失败", "err");
+      }
+    } finally {
+      asrApiSaveBtn.disabled = false;
+    }
+  });
+
+  asrApiClearKeyBtn.addEventListener("click", async () => {
+    await fetch("/v1/asr/api/clear-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asr_api_preset: asrApiSelectedPreset }),
+    });
+    asrApiKeyInput.value = "";
+    toast("已清除该 ASR 服务商密钥", "ok");
+    loadAsrApiConfig();
+  });
+
+  asrApiTestBtn.addEventListener("click", async () => {
+    asrApiTestBtn.disabled = true;
+    asrApiStatusText.className = "smb-status";
+    asrApiStatusText.textContent = "正在测试云端 ASR 连接...";
+    try {
+      const r = await fetch("/v1/asr/api/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          asr_api_preset: asrApiSelectedPreset,
+          asr_api_base_url: asrApiBaseUrlInput.value.trim(),
+          asr_api_model: asrApiModelInput.value.trim(),
+          asr_api_key: asrApiKeyInput.value,
+        }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        asrApiStatusText.className = "smb-status ok";
+        asrApiStatusText.textContent = d.sample || `连接成功 (${d.latency_ms} ms)`;
+        toast(`云端 ASR 测速成功 (${d.latency_ms}ms)`, "ok");
+      } else {
+        asrApiStatusText.className = "smb-status err";
+        asrApiStatusText.textContent = d.error || "测试失败";
+        toast(d.error || "ASR API 测试失败", "err");
+      }
+    } finally {
+      asrApiTestBtn.disabled = false;
+    }
+  });
+
+  assrtSaveBtn.addEventListener("click", async () => {
+    const tok = assrtTokenInput.value.trim();
+    if (!tok) {
+      toast("请输入 Assrt Token", "err");
+      return;
+    }
+    const r = await fetch("/v1/subtitles/online/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assrt_token: tok }),
+    });
+    const d = await r.json();
+    assrtTokenInput.value = "";
+    if (r.ok && d.ok) {
+      assrtTokenMaskHint.textContent = `已保存: ${d.assrt_token_mask}`;
+      toast("Assrt Token 已加密保存", "ok");
+    } else {
+      toast(d.error || "保存失败", "err");
+    }
+  });
+
+  assrtClearBtn.addEventListener("click", async () => {
+    await fetch("/v1/subtitles/online/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clear: true }),
+    });
+    assrtTokenInput.value = "";
+    assrtTokenMaskHint.textContent = "未配置";
+    toast("已清除 Assrt Token", "ok");
+  });
+
+  // Version Update modal
+  const updateBtn = document.getElementById("updateBtn");
+  const updateBackdrop = document.getElementById("updateBackdrop");
+  const updateVersionMeta = document.getElementById("updateVersionMeta");
+  const updateMessage = document.getElementById("updateMessage");
+  const updateNotesBox = document.getElementById("updateNotesBox");
+  const updateManifestInput = document.getElementById("updateManifestInput");
+  const updateDownloadLink = document.getElementById("updateDownloadLink");
+  const updateCloseBtn = document.getElementById("updateCloseBtn");
+  const updateCheckNowBtn = document.getElementById("updateCheckNowBtn");
+
+  async function openUpdateModal() {
+    updateBackdrop.classList.add("open");
+    try {
+      const r = await fetch("/v1/version");
+      if (r.ok) {
+        const d = await r.json();
+        updateBtn.textContent = `v${d.pc_version} · 检查更新`;
+        updateVersionMeta.textContent = `PC 节点: v${d.pc_version} | TV 配套: v${d.tv_version}`;
+        updateManifestInput.value = d.update_manifest_url || "";
+      }
+    } catch {}
+  }
+
+  async function runUpdateCheck() {
+    updateCheckNowBtn.disabled = true;
+    updateMessage.textContent = "正在检查更新...";
+    updateNotesBox.style.display = "none";
+    updateDownloadLink.style.display = "none";
+    try {
+      const r = await fetch("/v1/update/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ manifest_url: updateManifestInput.value.trim() }),
+      });
+      const d = await r.json();
+      updateMessage.textContent = d.message || "检查完成";
+      if (d.notes) {
+        updateNotesBox.style.display = "block";
+        updateNotesBox.textContent = d.notes;
+      }
+      if (d.has_update && typeof d.download_url === "string" && d.download_url.startsWith("https://")) {
+        updateDownloadLink.href = d.download_url;
+        updateDownloadLink.style.display = "inline-flex";
+      }
+    } catch {
+      updateMessage.textContent = "检查更新请求失败";
+    } finally {
+      updateCheckNowBtn.disabled = false;
+    }
+  }
+
+  updateBtn.addEventListener("click", openUpdateModal);
+  updateCloseBtn.addEventListener("click", () => updateBackdrop.classList.remove("open"));
+  updateBackdrop.addEventListener("click", (e) => {
+    if (e.target === updateBackdrop) updateBackdrop.classList.remove("open");
+  });
+  updateCheckNowBtn.addEventListener("click", runUpdateCheck);
+
+  const pacingBtns = document.querySelectorAll("[data-pacing-opt]");
+  function applyPacingUI(val) {
+    const clean = ["compact", "standard", "relaxed"].includes(val) ? val : "standard";
+    pacingBtns.forEach((b) => b.classList.toggle("active", b.dataset.pacingOpt === clean));
+  }
+  async function loadNodeSettings() {
+    try {
+      const r = await fetch("/v1/settings");
+      if (r.ok) {
+        const d = await r.json();
+        applyPacingUI(d.subtitle_pacing);
+      }
+    } catch {}
+  }
+  pacingBtns.forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const pacing = btn.dataset.pacingOpt;
+      applyPacingUI(pacing);
+      try {
+        const r = await fetch("/v1/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ subtitle_pacing: pacing }),
+        });
+        if (r.ok) {
+          const label = pacing === "compact" ? "紧凑短句" : (pacing === "relaxed" ? "宽松长句" : "标准影视");
+          toast(`已切换字幕断句节奏：${label}`, "ok");
+        } else {
+          toast("保存断句节奏失败", "err");
+        }
+      } catch {
+        toast("保存断句节奏失败", "err");
+      }
+    });
+  });
+
+  loadNodeSettings();
+  loadSmbConfig();
+  poll();
+  setInterval(poll, 1000);
+})();
+</script>
+</body>
+</html>

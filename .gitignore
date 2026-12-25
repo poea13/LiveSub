@@ -1,0 +1,46 @@
+# Build artifacts
+/target/
+/dist/
+/models/
+/runtime/
+*.exe
+*.apk
+*.aab
+*.dll
+*.so
+*.dylib
+*.onnx
+*.gguf
+*.bin
+*.part
+*.srt
+*.wav
+*.mp3
+*.m4a
+*.mkv
+*.mp4
+
+# Android / Gradle
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+*.jks
+*.keystore
+*.iml
+
+# Secrets & local configs
+.env
+.env.*
+*.pem
+*.key
+config.local.json
+*_config.json
+
+# Editor & temp files
+.vscode/
+.idea/
+*.log
+*.tmp
+Thumbs.db
+.DS_Store

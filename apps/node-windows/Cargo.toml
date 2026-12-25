@@ -1,0 +1,29 @@
+[package]
+name = "livesub-node"
+version = "0.5.1"
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "livesub-node"
+path = "src/main.rs"
+
+[dependencies]
+sub-core = { path = "../../crates/sub-core" }
+sub-asr = { path = "../../crates/sub-asr" }
+sub-translate = { path = "../../crates/sub-translate" }
+sub-sync = { path = "../../crates/sub-sync" }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
