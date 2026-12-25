@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnHistory: Button
     private lateinit var btnPlayMode: Button
     private lateinit var btnDirectSettings: Button
+    private lateinit var btnUpdate: Button
     private lateinit var btnUp: Button
     private lateinit var btnRoots: Button
 
@@ -206,10 +207,15 @@ class MainActivity : AppCompatActivity() {
         btnHistory = findViewById(R.id.btnHistory)
         btnPlayMode = findViewById(R.id.btnPlayMode)
         btnDirectSettings = findViewById(R.id.btnDirectSettings)
+        btnUpdate = findViewById(R.id.btnUpdate)
         btnUp = findViewById(R.id.btnUp)
         btnRoots = findViewById(R.id.btnRoots)
 
-        adapter = MediaAdapter(items) { item -> onItemSelected(item) }
+        adapter = MediaAdapter(
+            data = items,
+            onClick = { item -> onItemSelected(item) },
+            onLongClick = { item -> onItemLongPressed(item) }
+        )
         adapter.setHasStableIds(true)
         rvFiles.layoutManager = LinearLayoutManager(this)
         rvFiles.itemAnimator = null
@@ -221,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         btnHistory.setOnClickListener { showGeneratedHistoryDialog() }
         btnPlayMode.setOnClickListener { showPlaybackSettingsDialog() }
         btnDirectSettings.setOnClickListener { showDirectModeSettingsDialog() }
+        btnUpdate.setOnClickListener { showUpdateAndAnnouncementDialog(autoCheck = false) }
         refreshPlayModeButton()
         refreshDirectModeButton()
 
@@ -294,6 +301,7 @@ class MainActivity : AppCompatActivity() {
         if (!hasLegacyReadWritePermission()) {
             requestStoragePermission()
         }
+        rvFiles.post { maybeShowReleaseAnnouncementOnce() }
     }
 
     override fun onResume() {
@@ -1981,6 +1989,11 @@ class MainActivity : AppCompatActivity() {
                 enqueueSingleWithChecks(node, item.file, item.displayName, item.isSubtitle, forceRegenerate = true)
             }
 
+            addDialogButton(box, "🗑 删除字幕文件", R.color.accent_danger) {
+                dismiss()
+                confirmDeleteSubtitleDialog(match.srtFile, relatedVideo = item.file)
+            }
+
             addDialogButton(box, "关闭") { dismiss() }
             defaultFocus
         }
@@ -2015,6 +2028,10 @@ class MainActivity : AppCompatActivity() {
                     return@addDialogButton
                 }
                 enqueueSingleWithChecks(node, srtFile, srtFile.name, isSubtitle = true, forceRegenerate = true)
+            }
+            addDialogButton(box, "🗑 删除此字幕文件", R.color.accent_danger) {
+                dismiss()
+                confirmDeleteSubtitleDialog(srtFile, relatedVideo = videoCandidate)
             }
             addDialogButton(box, "关闭") { dismiss() }
             bPreview
@@ -2164,12 +2181,250 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            if (srtFile.exists()) {
+                addDialogButton(box, "🗑 删除此字幕文件", R.color.accent_danger) {
+                    dismiss()
+                    confirmDeleteSubtitleDialog(srtFile, relatedVideo = videoFile.takeIf { it.exists() })
+                }
+            }
+
             addDialogButton(box, "返回历史列表") {
                 dismiss()
                 showGeneratedHistoryDialog()
             }
             defaultFocus
         }
+    }
+
+    // ----- 3b. Long-press & menu subtitle deletion -----
+
+    private fun onItemLongPressed(item: MediaItem): Boolean {
+        if (item.isParentNav || item.isDirectory) return false
+        if (item.isSubtitle) {
+            confirmDeleteSubtitleDialog(item.file, relatedVideo = null)
+            return true
+        }
+        val match = SubtitleIndexStore.findExistingSubtitle(this, item.file)
+        if (match != null) {
+            confirmDeleteSubtitleDialog(match.srtFile, relatedVideo = item.file)
+        } else {
+            Toast.makeText(
+                this,
+                "该视频暂无已生成的字幕（长按仅删除字幕，不会误删视频）",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        return true
+    }
+
+    private fun confirmDeleteSubtitleDialog(srtFile: File, relatedVideo: File?) {
+        if (!SafStorageHelper.isSubtitleFile(srtFile)) {
+            Toast.makeText(this, "安全限制：仅允许删除字幕文件", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val header = buildString {
+            append("将要删除字幕：${srtFile.name}\n")
+            append("路径：${srtFile.absolutePath}\n\n")
+            append("安全提示：此操作仅删除字幕文件并清理历史记录，绝不会删除原视频文件。")
+        }
+        createVerticalButtonDialog(
+            title = "🗑 确认删除字幕文件",
+            headerText = header
+        ) { box, dismiss ->
+            val bConfirm = addDialogButton(
+                box,
+                "🗑 确认删除字幕（不可撤销）",
+                R.color.accent_danger,
+                bold = true
+            ) {
+                dismiss()
+                executeDeleteSubtitle(srtFile, relatedVideo)
+            }
+            val bCancel = addDialogButton(box, "取消") { dismiss() }
+            bCancel.also { bConfirm.requestFocus() }
+        }
+    }
+
+    private fun executeDeleteSubtitle(srtFile: File, relatedVideo: File?) {
+        lifecycleScope.launch {
+            val (localOk, localErr) = withContext(Dispatchers.IO) {
+                SafStorageHelper.deleteSubtitleLocalOrSaf(this@MainActivity, srtFile)
+            }
+            var finalOk = localOk
+            var errMsg = localErr
+            var deletedVia = if (localOk) "本机/SAF" else ""
+
+            if (!finalOk) {
+                val node = activeNode
+                if (node != null) {
+                    val smbRes = client.requestSmbDeleteSubtitle(node, srtFile.absolutePath, getDeviceLanIp())
+                    smbRes.onSuccess {
+                        finalOk = true
+                        deletedVia = "电脑 SMB"
+                    }.onFailure { smbErr ->
+                        errMsg = "${localErr ?: "本地无删除权限"}；SMB 删除也失败：${smbErr.message}"
+                    }
+                }
+            }
+
+            if (finalOk) {
+                SubtitleIndexStore.removeByPaths(
+                    this@MainActivity,
+                    srtFile.absolutePath,
+                    relatedVideo?.absolutePath
+                )
+                if (lastSrtFile != null &&
+                    SafStorageHelper.normalizePath(lastSrtFile!!.absolutePath) == SafStorageHelper.normalizePath(srtFile.absolutePath)
+                ) {
+                    lastSrtFile = null
+                    btnLocateSrt.visibility = View.GONE
+                }
+                currentDir?.let { refreshCurrentDirInPlace(it) }
+                Toast.makeText(
+                    this@MainActivity,
+                    "✓ 已通过${deletedVia}删除字幕：${srtFile.name}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    this@MainActivity,
+                    "删除失败：${errMsg ?: "未知错误"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // ----- 3c. Online version update & release announcement dialog -----
+
+    private fun getUpdateUrl(): String {
+        return prefs.getString(KEY_UPDATE_URL, null)
+            ?.trim()
+            ?.ifEmpty { com.livesub.tv.protocol.UpdateChecker.DEFAULT_UPDATE_URL }
+            ?: com.livesub.tv.protocol.UpdateChecker.DEFAULT_UPDATE_URL
+    }
+
+    private fun maybeShowReleaseAnnouncementOnce() {
+        val lastSeen = prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, 0)
+        if (lastSeen < com.livesub.tv.protocol.UpdateChecker.CURRENT_VERSION_CODE) {
+            prefs.edit()
+                .putInt(KEY_LAST_SEEN_VERSION_CODE, com.livesub.tv.protocol.UpdateChecker.CURRENT_VERSION_CODE)
+                .apply()
+            showUpdateAndAnnouncementDialog(autoCheck = false)
+        }
+    }
+
+    private fun showUpdateAndAnnouncementDialog(
+        autoCheck: Boolean,
+        remoteResult: com.livesub.tv.protocol.UpdateCheckResult? = null
+    ) {
+        val header = buildString {
+            append("当前版本：v${com.livesub.tv.protocol.UpdateChecker.CURRENT_VERSION}\n")
+            if (remoteResult != null) {
+                append("在线检测：${remoteResult.message}")
+            } else if (autoCheck) {
+                append("正在检查在线新版本...")
+            } else {
+                append("点击「立即检查在线更新」拉取最新 Release 与修复公告。")
+            }
+        }
+        val notes = if (remoteResult != null && remoteResult.hasUpdate && remoteResult.releaseNotes.isNotBlank()) {
+            "🆕 新版本 ${remoteResult.latestVersion} 更新与修复公告：\n${remoteResult.releaseNotes}\n\n" +
+                "────────────────\n" +
+                com.livesub.tv.protocol.UpdateChecker.CURRENT_CHANGELOG
+        } else {
+            com.livesub.tv.protocol.UpdateChecker.CURRENT_CHANGELOG
+        }
+
+        val dlg = createVerticalButtonDialog(
+            title = "📣 版本更新与公告栏",
+            headerText = header,
+            previewText = notes
+        ) { box, dismiss ->
+            var focusTarget: View? = null
+            if (remoteResult != null && remoteResult.hasUpdate && remoteResult.downloadUrl.isNotBlank()) {
+                focusTarget = addDialogButton(
+                    box,
+                    "⬇ 打开新版下载页面 (${remoteResult.latestVersion})",
+                    R.color.accent_amber,
+                    bold = true
+                ) {
+                    dismiss()
+                    openSafeExternalUrl(remoteResult.downloadUrl)
+                }
+            }
+
+            val bCheck = addDialogButton(
+                box,
+                "🔄 立即检查在线更新",
+                R.color.accent_blue,
+                bold = remoteResult == null || !remoteResult.hasUpdate
+            ) {
+                dismiss()
+                Toast.makeText(this, "正在检查在线更新...", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val res = com.livesub.tv.protocol.UpdateChecker.checkOnlineUpdate(getUpdateUrl())
+                    showUpdateAndAnnouncementDialog(autoCheck = false, remoteResult = res)
+                }
+            }
+            if (focusTarget == null) focusTarget = bCheck
+
+            addDialogButton(box, "⚙ 设置更新源地址") {
+                dismiss()
+                showEditUpdateUrlDialog()
+            }
+            addDialogButton(box, "关闭") { dismiss() }
+            focusTarget
+        }
+        if (autoCheck) {
+            lifecycleScope.launch {
+                val res = com.livesub.tv.protocol.UpdateChecker.checkOnlineUpdate(getUpdateUrl())
+                if (dlg.isShowing) dlg.dismiss()
+                showUpdateAndAnnouncementDialog(autoCheck = false, remoteResult = res)
+            }
+        }
+    }
+
+    private fun openSafeExternalUrl(url: String) {
+        if (!com.livesub.tv.protocol.UpdateChecker.isSafePublicHttpsUrl(url)) {
+            Toast.makeText(this, "无效或非 HTTPS 下载链接", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        if (!tryStartActivity(intent)) {
+            AlertDialog.Builder(this)
+                .setTitle("请在手机或电脑打开下载")
+                .setMessage("电视未安装浏览器，请在电脑或手机访问：\n\n$url")
+                .setPositiveButton("知道了", null)
+                .show()
+        }
+    }
+
+    private fun showEditUpdateUrlDialog() {
+        val input = EditText(this).apply {
+            setText(getUpdateUrl())
+            hint = "https://api.github.com/repos/owner/repo/releases/latest"
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("设置更新源地址 (HTTPS)")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isEmpty() || com.livesub.tv.protocol.UpdateChecker.isSafePublicHttpsUrl(url)) {
+                    prefs.edit().putString(KEY_UPDATE_URL, url).apply()
+                    Toast.makeText(this, "更新源已保存", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "仅支持公网 https:// 更新源地址", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNeutralButton("恢复默认") { _, _ ->
+                prefs.edit().remove(KEY_UPDATE_URL).apply()
+                Toast.makeText(this, "已恢复默认更新源", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     // ----- 4. Background batch queue & pre-checks -----
@@ -2753,7 +3008,8 @@ class MainActivity : AppCompatActivity() {
 
     private class MediaAdapter(
         private val data: List<MediaItem>,
-        private val onClick: (MediaItem) -> Unit
+        private val onClick: (MediaItem) -> Unit,
+        private val onLongClick: (MediaItem) -> Boolean
     ) : RecyclerView.Adapter<MediaAdapter.VH>() {
 
         var highlightedPath: String? = null
@@ -2813,6 +3069,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             holder.itemView.setOnClickListener { onClick(item) }
+            holder.itemView.setOnLongClickListener { onLongClick(item) }
         }
 
         override fun getItemCount(): Int = data.size
@@ -2832,6 +3089,8 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS_NAME = "livesub_tv_prefs"
         private const val KEY_DIRECT_MODE = "direct_stream_enabled"
         private const val KEY_AUTO_PROMPT_LARGE = "auto_prompt_large_direct"
+        private const val KEY_UPDATE_URL = "update_manifest_url"
+        private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
 
         private fun itemStableKey(item: MediaItem): String {
             val prefix = if (item.isParentNav) "UP:" else "ITEM:"

@@ -81,6 +81,21 @@ class SubtitleIndexEngine(
         }
     }
 
+    fun removeByPaths(srtPath: String, sourcePath: String? = null) {
+        synchronized(lock) {
+            val normSrt = SafStorageHelper.normalizePath(srtPath)
+            val normSrc = sourcePath?.let { SafStorageHelper.normalizePath(it) }
+            val list = loadListLocked().toMutableList()
+            val changed = list.removeAll { rec ->
+                SafStorageHelper.normalizePath(rec.srtPath) == normSrt ||
+                    (normSrc != null && SafStorageHelper.normalizePath(rec.sourcePath) == normSrc)
+            }
+            if (changed) {
+                saveJson(gson.toJson(list))
+            }
+        }
+    }
+
     fun listAll(): List<GeneratedSubtitleRecord> {
         synchronized(lock) {
             return loadListLocked().sortedByDescending { it.createdAtMs }
@@ -213,6 +228,10 @@ object SubtitleIndexStore {
         safUri: String? = null
     ) {
         engine(context).updateAfterMove(sourcePath, newSrtPath, inSameDir, safUri)
+    }
+
+    fun removeByPaths(context: Context, srtPath: String, sourcePath: String? = null) {
+        engine(context).removeByPaths(srtPath, sourcePath)
     }
 
     fun listAll(context: Context): List<GeneratedSubtitleRecord> {

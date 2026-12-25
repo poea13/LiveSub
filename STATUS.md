@@ -1,7 +1,7 @@
 # LiveSub (`live-sub-rs`) 状态记录
 
 更新时间：2026-12-26
-状态：**`v0.5.1` 完成（PC 端已部署桌面；TV 端维持 `v0.5.0-demo` 无需重装）：三层字幕漏斗 + ASR 自由模型/云端 API + 电视单行短句断句节奏 + 德语/小语种防漏翻护栏**
+状态：**TV `v0.6.0-demo` & PC `v0.5.2` 完成（已部署桌面，本地 Git 已提交）：暖金护眼撞色主题 + TV 在线更新与公告栏 + 长按确认键/菜单/PC SMB 安全删字幕**
 
 ## 重要约定
 - **开源安全审计与建仓准备（2026-12-26）**：已完成安全审计修复（移除 `check_for_update` PowerShell 拼接改纯 WinHTTP + `validate_public_https_url`、收紧 CORS 去除通配符 `*`、拦截跨站 `Origin` CSRF `POST`、补齐 8 处 `is_loopback` 校验、附加 `nosniff`/`DENY`/`no-referrer`/`no-store` 安全响应头、全仓脱敏个人路径与真实 IP、补齐 `LICENSE` / `.gitignore` / `README.md`），全仓正则扫描 `CLEAN_ZERO_HITS`，隔离端口验证通过并已更新桌面 `LiveSubNode.exe`。
@@ -100,6 +100,12 @@
      - **德语/欧洲小语种防漏翻护栏**：`sub-translate` 强化批量/单句 Prompt（显式覆盖德语/丹麦语等，严禁照搬原文），新增 `is_untranslated_foreign` 检测原样照搬或大段残留外语并自动触发强约束单句重翻（放行专有名词）；本地模型目录更新 `gemma4:e4b` 与 `qwen3:8b` 的「德语/小语种推荐」说明。
      - **验证**：`cargo test --workspace` 全绿、`EmDashCount=0`、`cargo build --release -p livesub-node` **0 warnings**，隔离端口 `18869` 验证 `/v1/version` (`0.5.1`) 与 `/v1/settings` 通过。
 
+   - **Android TV `v0.6.0-demo` & PC `v0.5.2`（2026-12-26，已部署桌面）**：
+     - **暖金护眼撞色重设计**：TV 端替换为暖曜石黑 `#121114` + 焦糖琥珀金 `#E3A25D` + 柔雾丁香紫 `#B497D6` + 鼠尾草灰绿 `#7EA88E` + 柔雾珊瑚红 `#D96B6B`，消除刺眼荧光蓝绿。
+     - **在线版本更新与公告栏**：新增 `UpdateChecker.kt`（语义化版本对比 + 公网 HTTPS 校验 + 兼容 GitHub Releases/自定义清单），顶栏新增「更新」按钮，首次升级自动弹出更新说明与修复公告栏（仅一次）。
+     - **安全删字幕闭环**：长按遥控器确认键（或弹窗内菜单按钮）可删除字幕文件（严格白名单 `.srt/.ass/.ssa/.vtt`，绝不误删视频）；本机/SAF 无权时自动委托 PC `POST /v1/smb/delete-subtitle` 经 SMB 安全删除，并自动清理防重复索引与原地刷新列表保持焦点。
+     - **验证**：`cargo test --workspace` 与 Android `:app:testDebugUnitTest :app:assembleDebug` 全绿（新增 `deletes_only_subtitle_files_and_refuses_videos` 与 `UpdateCheckerTest`），隐私扫描 `CLEAN_ZERO_HITS`。
+
 ## 下一步
-1. 双击桌面新版 `LiveSubNode.exe`（`v0.5.1`），重跑该段 karrigan VLOG 验收断句与排版（若想进一步提升德语译制，可在「本地模型」切换 `gemma4:e4b` 或 `qwen3:8b`）。
-2. 视实测反馈继续补齐：PC 端 SMB 直读电视盘 MKV 提速、开机自启开关、手机端伴侣节点，定稿后再建仓上 Git。
+1. 双击桌面新版 `LiveSubNode.exe`（`v0.5.2`），电视端覆盖安装新版 `LiveSubTV-demo.apk`（`v0.6.0-demo`）。
+2. 提供 GitHub 远端仓库地址后一键 `git push -u origin main`。

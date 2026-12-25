@@ -69,6 +69,77 @@ pub enum SmbWritebackOutcome {
     Failed(String),
 }
 
+pub enum SmbDeleteOutcome {
+    Deleted(PathBuf),
+    Skipped(String),
+    Failed(String),
+}
+
+/// Strict whitelist: remote SMB delete may only remove subtitle files, never videos.
+pub fn is_allowed_subtitle_file(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(ext.as_str(), "srt" | "ass" | "ssa" | "vtt")
+}
+
+/// Safely deletes a subtitle file on a LAN TV/Zidoo/NAS drive over SMB.
+pub fn try_delete_subtitle(
+    cfg: &SmbConfig,
+    tv_ip: Option<&str>,
+    subtitle_path: &str,
+) -> SmbDeleteOutcome {
+    if !cfg.enabled {
+        return SmbDeleteOutcome::Skipped("SMB 功能已关闭".to_string());
+    }
+    let Some((vol_id, rel_parts)) = extract_android_volume_and_rel(subtitle_path) else {
+        return SmbDeleteOutcome::Failed("非法字幕路径（拒绝包含 .. 跳转）".to_string());
+    };
+    let Some(file_name) = rel_parts.last() else {
+        return SmbDeleteOutcome::Failed("字幕路径缺少文件名".to_string());
+    };
+    if !is_allowed_subtitle_file(Path::new(file_name)) {
+        return SmbDeleteOutcome::Failed("安全限制：仅允许删除 .srt / .ass / .ssa / .vtt 字幕文件".to_string());
+    }
+
+    let root = if !cfg.root_path.trim().is_empty() {
+        let r = cfg.root_path.trim().to_string();
+        if let Some(host) = parse_unc_host(&r) {
+            if !is_allowed_lan_ip(&host) {
+                return SmbDeleteOutcome::Failed(format!("拒绝访问非局域网地址: {}", host));
+            }
+            if !probe_smb_port(&host, 400) {
+                return SmbDeleteOutcome::Failed(format!("{} 的 SMB 端口 (445) 未开启", host));
+            }
+        }
+        PathBuf::from(r)
+    } else {
+        let Some(ip) = tv_ip.map(str::trim).filter(|s| !s.is_empty()) else {
+            return SmbDeleteOutcome::Skipped("未检测到电视 IP".to_string());
+        };
+        if !is_allowed_lan_ip(ip) {
+            return SmbDeleteOutcome::Failed(format!("拒绝访问非局域网地址: {}", ip));
+        }
+        if !probe_smb_port(ip, 400) {
+            return SmbDeleteOutcome::Skipped(format!("{} 的 445 端口未开启", ip));
+        }
+        PathBuf::from(format!("\\\\{}\\Share", ip))
+    };
+
+    let Some(target) = find_matching_video_under_root(&root, vol_id.as_deref(), &rel_parts) else {
+        return SmbDeleteOutcome::Failed(format!("未在 {} 下定位到该字幕文件", root.display()));
+    };
+    if !is_allowed_subtitle_file(&target) {
+        return SmbDeleteOutcome::Failed("安全限制：目标不是字幕文件".to_string());
+    }
+    match fs::remove_file(&target) {
+        Ok(()) => SmbDeleteOutcome::Deleted(target),
+        Err(e) => SmbDeleteOutcome::Failed(explain_windows_smb_error(&e)),
+    }
+}
+
 pub fn is_allowed_lan_ip(host: &str) -> bool {
     let Ok(ip) = host.trim().parse::<Ipv4Addr>() else {
         return false;
@@ -568,6 +639,47 @@ mod tests {
             &["Shows".to_string(), "Missing.mkv".to_string()],
         );
         assert!(miss.is_none());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn deletes_only_subtitle_files_and_refuses_videos() {
+        let base = make_temp_dir("delete-sub");
+        let show_dir = base.join("SATA_4TB").join("Shows");
+        fs::create_dir_all(&show_dir).unwrap();
+        let video = show_dir.join("S01E01.mkv");
+        let srt = show_dir.join("S01E01.zh.srt");
+        fs::write(&video, b"video").unwrap();
+        fs::write(&srt, b"1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
+
+        let cfg = SmbConfig {
+            enabled: true,
+            root_path: base.to_string_lossy().into_owned(),
+            username: String::new(),
+        };
+
+        // Must refuse video deletion
+        match try_delete_subtitle(&cfg, None, "/storage/ABCD-1234/Shows/S01E01.mkv") {
+            SmbDeleteOutcome::Failed(_) => {}
+            _ => panic!("should refuse deleting video"),
+        }
+        assert!(video.exists());
+
+        // Must refuse traversal
+        match try_delete_subtitle(&cfg, None, "/storage/ABCD-1234/../Shows/S01E01.zh.srt") {
+            SmbDeleteOutcome::Failed(_) => {}
+            _ => panic!("should refuse path traversal"),
+        }
+        assert!(srt.exists());
+
+        // Must delete valid subtitle file
+        match try_delete_subtitle(&cfg, None, "/storage/ABCD-1234/Shows/S01E01.zh.srt") {
+            SmbDeleteOutcome::Deleted(p) => assert_eq!(p, srt),
+            _ => panic!("expected subtitle deletion to succeed"),
+        }
+        assert!(!srt.exists());
+        assert!(video.exists());
 
         let _ = fs::remove_dir_all(&base);
     }

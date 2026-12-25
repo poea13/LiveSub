@@ -1322,6 +1322,74 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
             let res = crate::smb::test_smb_connection(&cfg, last_tv_ip.as_deref());
             send_json(&mut writer, "200 OK", &res);
         }
+        ("POST", "/v1/smb/delete-subtitle") => {
+            if content_len > MAX_JSON_BODY as u64 {
+                send_json(&mut writer, "413 Payload Too Large", &json!({"ok": false, "error": "body too large"}));
+                return Ok(());
+            }
+            let body = read_exact_to_vec(&mut reader, content_len as usize)?;
+            let v: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(e) => {
+                    send_json(&mut writer, "400 Bad Request", &json!({"ok": false, "error": e.to_string()}));
+                    return Ok(());
+                }
+            };
+            let subtitle_path = v
+                .get("subtitle_path")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if subtitle_path.is_empty() {
+                send_json(&mut writer, "400 Bad Request", &json!({"ok": false, "error": "缺少 subtitle_path"}));
+                return Ok(());
+            }
+            let (cfg, fallback_ip) = {
+                let s = worker.state.lock().unwrap();
+                (s.smb_config.clone(), s.last_tv_ip.clone())
+            };
+            let tv_ip = v
+                .get("tv_ip")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or(peer_ip_str.as_deref())
+                .or(fallback_ip.as_deref());
+
+            match crate::smb::try_delete_subtitle(&cfg, tv_ip, subtitle_path) {
+                crate::smb::SmbDeleteOutcome::Deleted(dest) => {
+                    println!("[SMB] Delete subtitle OK -> {}", dest.display());
+                    send_json(
+                        &mut writer,
+                        "200 OK",
+                        &json!({
+                            "ok": true,
+                            "deleted_path": dest.to_string_lossy()
+                        }),
+                    );
+                }
+                crate::smb::SmbDeleteOutcome::Skipped(msg) => {
+                    send_json(
+                        &mut writer,
+                        "200 OK",
+                        &json!({
+                            "ok": false,
+                            "error": msg
+                        }),
+                    );
+                }
+                crate::smb::SmbDeleteOutcome::Failed(err) => {
+                    send_json(
+                        &mut writer,
+                        "200 OK",
+                        &json!({
+                            "ok": false,
+                            "error": err
+                        }),
+                    );
+                }
+            }
+        }
         ("POST", "/v1/smb/writeback") => {
             if content_len > MAX_JSON_BODY as u64 {
                 send_json(&mut writer, "413 Payload Too Large", &json!({"error": "body too large"}));

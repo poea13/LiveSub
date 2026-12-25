@@ -279,6 +279,48 @@ object SafStorageHelper {
         File(targetDir, srtFileName) to docUri
     }
 
+    fun isSubtitleFile(file: File): Boolean {
+        val ext = file.extension.lowercase()
+        return ext == "srt" || ext == "ass" || ext == "ssa" || ext == "vtt"
+    }
+
+    /**
+     * Deletes a subtitle file locally via POSIX or persisted SAF tree URI.
+     * Refuses to delete any non-subtitle file for safety.
+     */
+    fun deleteSubtitleLocalOrSaf(context: Context, srtFile: File): Pair<Boolean, String?> {
+        if (!isSubtitleFile(srtFile)) {
+            return false to "安全限制：仅允许删除 .srt / .ass / .ssa / .vtt 字幕文件"
+        }
+        if (!srtFile.exists()) {
+            return true to null
+        }
+        val posixOk = runCatching { srtFile.delete() }.getOrDefault(false)
+        if (posixOk || !srtFile.exists()) {
+            return true to null
+        }
+        val parentDir = srtFile.parentFile ?: return false to "无法定位字幕父目录"
+        val match = findMatchingTreeUri(context, parentDir)
+            ?: return false to "外置盘无直接删除权限（也未授权 SAF 目录）"
+        val (treeUri, segments) = match
+        return runCatching {
+            val resolver = context.contentResolver
+            var currentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            for (seg in segments) {
+                val child = findChildDocument(resolver, treeUri, currentDocId, seg)
+                    ?: error("在 SAF 目录中未找到子目录：$seg")
+                currentDocId = child.first
+            }
+            val fileDoc = findChildDocument(resolver, treeUri, currentDocId, srtFile.name)
+                ?: error("在 SAF 目录中未找到字幕：${srtFile.name}")
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, fileDoc.first)
+            val deleted = DocumentsContract.deleteDocument(resolver, docUri)
+            if (deleted) true to null else false to "SAF 删除返回失败"
+        }.getOrElse { err ->
+            false to (err.message ?: "SAF 删除失败")
+        }
+    }
+
     private fun findChildDocument(
         resolver: android.content.ContentResolver,
         treeUri: Uri,

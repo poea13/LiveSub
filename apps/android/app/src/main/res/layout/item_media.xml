@@ -6,6 +6,7 @@
     android:background="@drawable/item_tv_selector"
     android:clickable="true"
     android:focusable="true"
+    android:longClickable="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingHorizontal="16dp"

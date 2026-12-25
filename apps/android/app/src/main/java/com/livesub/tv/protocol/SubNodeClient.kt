@@ -171,6 +171,36 @@ class SubNodeClient {
         }
     }
 
+    suspend fun requestSmbDeleteSubtitle(
+        node: DiscoveredNode,
+        subtitlePath: String,
+        tvIp: String? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val map = mutableMapOf<String, Any>("subtitle_path" to subtitlePath)
+            if (!tvIp.isNullOrBlank()) {
+                map["tv_ip"] = tvIp
+            }
+            val req = Request.Builder()
+                .url("${node.baseUrl}/v1/smb/delete-subtitle")
+                .post(gson.toJson(map).toRequestBody(jsonType))
+                .build()
+            shortClient.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    error("电脑端需升级到 v0.5.2 才支持 SMB 远程删字幕")
+                }
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("SMB 删字幕请求失败 HTTP ${resp.code}: $text")
+                val obj = JSONObject(text)
+                if (obj.optBoolean("ok", false)) {
+                    obj.optString("deleted_path").ifBlank { subtitlePath }
+                } else {
+                    error(obj.optString("error").ifBlank { "电脑 SMB 删除字幕失败" })
+                }
+            }
+        }
+    }
+
     suspend fun getJob(node: DiscoveredNode, jobId: String): Result<JobInfo> =
         withContext(Dispatchers.IO) {
             runCatching {

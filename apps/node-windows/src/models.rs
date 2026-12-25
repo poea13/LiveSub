@@ -22,8 +22,8 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-pub const APP_VERSION: &str = "0.5.1";
-pub const TV_COMPANION_VERSION: &str = "0.5.0-demo";
+pub const APP_VERSION: &str = "0.5.2";
+pub const TV_COMPANION_VERSION: &str = "0.6.0-demo";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]

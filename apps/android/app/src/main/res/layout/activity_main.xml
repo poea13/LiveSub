@@ -42,10 +42,10 @@
             android:id="@+id/btnPermission"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/btn_tv_selector"
             android:focusable="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="存储权限"
             android:textColor="@color/text_primary"
             android:visibility="gone" />
@@ -54,10 +54,10 @@
             android:id="@+id/btnBatch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/btn_tv_selector"
             android:focusable="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="批量队列"
             android:textColor="@color/text_primary" />
 
@@ -65,10 +65,10 @@
             android:id="@+id/btnHistory"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/btn_tv_selector"
             android:focusable="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="已生成"
             android:textColor="@color/text_primary" />
 
@@ -76,10 +76,10 @@
             android:id="@+id/btnPlayMode"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/btn_tv_selector"
             android:focusable="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="播放: 自动"
             android:textColor="@color/text_primary" />
 
@@ -87,21 +87,32 @@
             android:id="@+id/btnDirectSettings"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/btn_tv_selector"
             android:focusable="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="直读: 关"
             android:textColor="@color/text_primary" />
+
+        <Button
+            android:id="@+id/btnUpdate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/btn_tv_selector"
+            android:focusable="true"
+            android:paddingHorizontal="10dp"
+            android:text="更新"
+            android:textColor="@color/accent_amber" />
 
         <Button
             android:id="@+id/btnRescan"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/btn_tv_selector"
             android:focusable="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="重新探测"
             android:textColor="@color/text_primary" />
 
@@ -111,7 +122,7 @@
             android:layout_height="wrap_content"
             android:background="@drawable/btn_tv_selector"
             android:focusable="true"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="10dp"
             android:text="手动 IP"
             android:textColor="@color/text_primary" />
     </LinearLayout>
@@ -210,7 +221,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:singleLine="true"
-                android:text="遥控器选中任意视频或 .srt 字幕，按确认键生成双语字幕"
+                android:text="短按确认：搜网上中字 / AI 生成 · 长按确认：删除字幕"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -223,7 +234,7 @@
                 android:layout_marginVertical="8dp"
                 android:max="100"
                 android:progress="0"
-                android:progressTint="@color/accent_blue" />
+                android:progressTint="@color/accent_amber" />
 
             <TextView
                 android:id="@+id/tvJobDetail"
