@@ -28,6 +28,7 @@ pub enum JobRequest {
         srt_text: String,
         target_lang: String,
         bilingual: bool,
+        also_translate_en: bool,
         source_path: Option<String>,
         client_ip: Option<String>,
     },
@@ -36,6 +37,7 @@ pub enum JobRequest {
         file_path: PathBuf,
         target_lang: String,
         bilingual: bool,
+        also_translate_en: bool,
         delete_after: bool,
         source_path: Option<String>,
         client_ip: Option<String>,
@@ -44,6 +46,7 @@ pub enum JobRequest {
         path: PathBuf,
         target_lang: String,
         bilingual: bool,
+        also_translate_en: bool,
         write_sidecar: bool,
     },
     FromLanUrl {
@@ -51,6 +54,7 @@ pub enum JobRequest {
         url: String,
         target_lang: String,
         bilingual: bool,
+        also_translate_en: bool,
         source_path: Option<String>,
         client_ip: Option<String>,
     },
@@ -63,7 +67,10 @@ enum MediaSource<'a> {
 
 struct StoredJob {
     info: JobInfo,
+    file_suffix: String,
     result_srt: Option<Vec<u8>>,
+    secondary_suffix: String,
+    secondary_srt: Option<Vec<u8>>,
     started_at: Instant,
 }
 
@@ -227,7 +234,7 @@ impl NodeState {
         }
     }
 
-    fn create_job(&mut self, title: String, mode: &str) -> String {
+    fn create_job(&mut self, title: String, mode: &str, file_suffix: &str) -> String {
         self.seq += 1;
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -244,13 +251,18 @@ impl NodeState {
             elapsed_ms: 0,
             subtitle_count: 0,
             sidecar_path: None,
+            secondary_sidecar_path: None,
+            has_secondary_srt: false,
             error: None,
         };
         self.jobs.insert(
             id.clone(),
             StoredJob {
                 info,
+                file_suffix: file_suffix.to_string(),
                 result_srt: None,
+                secondary_suffix: ".en.srt".to_string(),
+                secondary_srt: None,
                 started_at: Instant::now(),
             },
         );
@@ -277,6 +289,8 @@ impl NodeState {
         result_srt: Vec<u8>,
         subtitle_count: usize,
         sidecar_path: Option<String>,
+        secondary_srt: Option<Vec<u8>>,
+        secondary_sidecar_path: Option<String>,
         detail: String,
     ) {
         if let Some(j) = self.jobs.get_mut(job_id) {
@@ -285,8 +299,11 @@ impl NodeState {
             j.info.detail = detail;
             j.info.subtitle_count = subtitle_count;
             j.info.sidecar_path = sidecar_path;
+            j.info.has_secondary_srt = secondary_srt.is_some();
+            j.info.secondary_sidecar_path = secondary_sidecar_path;
             j.info.elapsed_ms = j.started_at.elapsed().as_millis() as u64;
             j.result_srt = Some(result_srt);
+            j.secondary_srt = secondary_srt;
         }
         if self.active_job.as_deref() == Some(job_id) {
             self.active_job = None;
@@ -323,10 +340,16 @@ impl NodeState {
             .collect()
     }
 
-    pub fn get_result_srt(&self, job_id: &str) -> Option<(String, Vec<u8>)> {
+    pub fn get_result_srt(&self, job_id: &str) -> Option<(String, String, Vec<u8>)> {
         let j = self.jobs.get(job_id)?;
         let bytes = j.result_srt.clone()?;
-        Some((j.info.title.clone(), bytes))
+        Some((j.info.title.clone(), j.file_suffix.clone(), bytes))
+    }
+
+    pub fn get_secondary_result_srt(&self, job_id: &str) -> Option<(String, String, Vec<u8>)> {
+        let j = self.jobs.get(job_id)?;
+        let bytes = j.secondary_srt.clone()?;
+        Some((j.info.title.clone(), j.secondary_suffix.clone(), bytes))
     }
 }
 
@@ -344,6 +367,75 @@ fn pick_preferred_model(models: &[String]) -> Option<String> {
         .iter()
         .find(|m| !m.to_ascii_lowercase().contains("embed"))
         .cloned()
+}
+
+pub fn is_asr_only_target(target_lang: &str) -> bool {
+    matches!(
+        target_lang.trim().to_ascii_lowercase().as_str(),
+        "none" | "original" | "raw" | "asr" | "off"
+    )
+}
+
+pub fn is_polish_target(target_lang: &str) -> bool {
+    matches!(
+        target_lang.trim().to_ascii_lowercase().as_str(),
+        "polish" | "zh-polish" | "polish-zh" | "zh-refine"
+    )
+}
+
+pub fn is_chinese_target(target_lang: &str) -> bool {
+    matches!(
+        target_lang.trim().to_ascii_lowercase().as_str(),
+        "" | "zh" | "zh-cn" | "zh-hans" | "zh-tw" | "zh-hant"
+    )
+}
+
+pub fn target_lang_file_suffix(target_lang: &str) -> &'static str {
+    if is_asr_only_target(target_lang) {
+        return ".srt";
+    }
+    match target_lang.trim().to_ascii_lowercase().as_str() {
+        "en" | "en-us" | "en-gb" => ".en.srt",
+        "ja" | "jp" => ".ja.srt",
+        "ko" | "kr" => ".ko.srt",
+        "zh-tw" | "zh-hant" => ".zh-tw.srt",
+        _ => ".zh.srt",
+    }
+}
+
+pub fn strip_srt_lang_tag(stem: &str) -> &str {
+    let lower = stem.to_ascii_lowercase();
+    for tag in [".zh-cn", ".zh-tw", ".zh", ".en", ".ja", ".ko", ".orig"] {
+        if lower.ends_with(tag) && stem.len() > tag.len() {
+            return &stem[..stem.len() - tag.len()];
+        }
+    }
+    stem
+}
+
+pub fn sidecar_srt_path(media_path: &Path, target_lang: &str) -> PathBuf {
+    let parent = media_path.parent().unwrap_or_else(|| Path::new("."));
+    let raw_stem = media_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("subtitle");
+    let is_srt = media_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("srt"))
+        .unwrap_or(false);
+    let clean_stem = if is_srt {
+        strip_srt_lang_tag(raw_stem)
+    } else {
+        raw_stem
+    };
+    let suffix = target_lang_file_suffix(target_lang);
+    let dest = parent.join(format!("{}{}", clean_stem, suffix));
+    if dest == media_path {
+        parent.join(format!("{}.translated{}", clean_stem, suffix))
+    } else {
+        dest
+    }
 }
 
 pub fn sidecar_zh_srt_path(media_path: &Path) -> PathBuf {
@@ -386,20 +478,44 @@ impl WorkerHandle {
     }
 
     pub fn submit(&self, req: JobRequest) -> String {
-        let (title, mode) = match &req {
-            JobRequest::TranslateSrt { title, .. } => (title.clone(), "srt_translate"),
-            JobRequest::FromAudioFile { title, .. } => (title.clone(), "audio_asr_translate"),
-            JobRequest::FromLocalPath { path, .. } => {
+        let (title, mode, target_lang) = match &req {
+            JobRequest::TranslateSrt { title, target_lang, .. } => {
+                (title.clone(), "srt_translate", target_lang.as_str())
+            }
+            JobRequest::FromAudioFile { title, target_lang, .. } => (
+                title.clone(),
+                if is_asr_only_target(target_lang) {
+                    "audio_asr_only"
+                } else {
+                    "audio_asr_translate"
+                },
+                target_lang.as_str(),
+            ),
+            JobRequest::FromLocalPath { path, target_lang, .. } => {
                 let t = path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("video")
                     .to_string();
-                (t, "path_auto")
+                let m = if is_asr_only_target(target_lang) {
+                    "path_asr_only"
+                } else {
+                    "path_auto"
+                };
+                (t, m, target_lang.as_str())
             }
-            JobRequest::FromLanUrl { title, .. } => (title.clone(), "lan_direct"),
+            JobRequest::FromLanUrl { title, target_lang, .. } => (
+                title.clone(),
+                if is_asr_only_target(target_lang) {
+                    "lan_asr_only"
+                } else {
+                    "lan_direct"
+                },
+                target_lang.as_str(),
+            ),
         };
-        let job_id = self.state.lock().unwrap().create_job(title, mode);
+        let suffix = target_lang_file_suffix(target_lang);
+        let job_id = self.state.lock().unwrap().create_job(title, mode, suffix);
         let _ = self.tx.send((job_id.clone(), req));
         job_id
     }
@@ -412,6 +528,7 @@ fn translate_with_ollama(
     target_lang: &str,
     base_progress: u8,
     span_progress: u8,
+    unload_after: bool,
 ) -> Result<String, String> {
     let (ollama_url, configured_model, user_cfg) = {
         let s = state.lock().unwrap();
@@ -504,8 +621,76 @@ fn translate_with_ollama(
             );
         }
     })?;
-    translator.unload_model();
+    if unload_after {
+        translator.unload_model();
+    }
     Ok(chosen_model)
+}
+
+fn run_polish_and_optional_en(
+    state: &Arc<Mutex<NodeState>>,
+    job_id: &str,
+    entries: &mut Vec<SubtitleEntry>,
+    also_translate_en: bool,
+    base_progress: u8,
+    span_progress: u8,
+) -> Result<(Vec<u8>, Option<Vec<u8>>, usize, String), String> {
+    let pass1_span = if also_translate_en {
+        span_progress / 2
+    } else {
+        span_progress
+    };
+    let model = translate_with_ollama(
+        state,
+        job_id,
+        entries,
+        "polish",
+        base_progress,
+        pass1_span,
+        !also_translate_en,
+    )?;
+    calibrate_subtitles(entries);
+    let zh_out = export_srt_utf8_bom(entries, false);
+    if !also_translate_en {
+        return Ok((
+            zh_out,
+            None,
+            entries.len(),
+            format!("{} 中文润色完成 ({} 条)", model, entries.len()),
+        ));
+    }
+
+    let mut en_entries: Vec<SubtitleEntry> = entries
+        .iter()
+        .map(|e| SubtitleEntry {
+            id: e.id,
+            start_ms: e.start_ms,
+            end_ms: e.end_ms,
+            source: if !e.translated.trim().is_empty() {
+                e.translated.clone()
+            } else {
+                e.source.clone()
+            },
+            translated: String::new(),
+            lang: "zh".to_string(),
+        })
+        .collect();
+    translate_with_ollama(
+        state,
+        job_id,
+        &mut en_entries,
+        "en",
+        base_progress + pass1_span,
+        span_progress - pass1_span,
+        true,
+    )?;
+    let en_out = export_srt_utf8_bom(&en_entries, false);
+    Ok((
+        zh_out,
+        Some(en_out),
+        entries.len(),
+        format!("{} 润色+英译双出完成 ({} 条)", model, entries.len()),
+    ))
 }
 
 fn run_asr_and_translate(
@@ -514,13 +699,15 @@ fn run_asr_and_translate(
     media_path: &Path,
     target_lang: &str,
     bilingual: bool,
-) -> Result<(Vec<u8>, usize, String), String> {
+    also_translate_en: bool,
+) -> Result<(Vec<u8>, Option<Vec<u8>>, usize, String), String> {
     run_asr_and_translate_source(
         state,
         job_id,
         MediaSource::LocalPath(media_path),
         target_lang,
         bilingual,
+        also_translate_en,
     )
 }
 
@@ -538,60 +725,69 @@ fn run_asr_and_translate_source(
     source: MediaSource<'_>,
     target_lang: &str,
     bilingual: bool,
-) -> Result<(Vec<u8>, usize, String), String> {
+    also_translate_en: bool,
+) -> Result<(Vec<u8>, Option<Vec<u8>>, usize, String), String> {
     let user_cfg = { state.lock().unwrap().user_config.clone() };
     let (vad_max_ms, vad_min_sil_ms, split_chars, split_dur_ms, whisper_ml) =
         pacing_profile(&user_cfg.subtitle_pacing);
+    let asr_only = is_asr_only_target(target_lang);
+    let polish_mode = is_polish_target(target_lang);
+    let want_zh = is_chinese_target(target_lang);
 
     // Layer 1 (L1): Zero-cost extraction if the container already carries a complete official Chinese track.
-    let probe_msg = match source {
-        MediaSource::LocalPath(_) => "检查内嵌中文字幕 / 音轨...",
-        MediaSource::LanUrl(_) => "局域网直读：检查内嵌中文字幕 / 音轨...",
-    };
-    {
-        let mut s = state.lock().unwrap();
-        s.update_job(job_id, JobStage::Extracting, 5, probe_msg);
-    }
-    let embedded_zh = match source {
-        MediaSource::LocalPath(p) => media::extract_embedded_zh_srt(p),
-        MediaSource::LanUrl(u) => media::extract_embedded_zh_srt_url(u),
-    };
-    if let Some(zh_srt) = embedded_zh {
-        let mut entries = parse_srt(&zh_srt);
-        if !entries.is_empty() {
-            println!(
-                "[Job {}] L1 official ZH fast-extract: {} cues (zero AI cost)",
-                job_id,
-                entries.len()
-            );
-            calibrate_subtitles(&mut entries);
-            let out = export_srt_utf8_bom(&entries, false);
-            return Ok((
-                out,
-                entries.len(),
-                format!("已提取内嵌官方中文字幕 (零翻译耗时, {} 条)", entries.len()),
-            ));
+    if !asr_only && !polish_mode && want_zh {
+        let probe_msg = match source {
+            MediaSource::LocalPath(_) => "检查内嵌中文字幕 / 音轨...",
+            MediaSource::LanUrl(_) => "局域网直读：检查内嵌中文字幕 / 音轨...",
+        };
+        {
+            let mut s = state.lock().unwrap();
+            s.update_job(job_id, JobStage::Extracting, 5, probe_msg);
+        }
+        let embedded_zh = match source {
+            MediaSource::LocalPath(p) => media::extract_embedded_zh_srt(p),
+            MediaSource::LanUrl(u) => media::extract_embedded_zh_srt_url(u),
+        };
+        if let Some(zh_srt) = embedded_zh {
+            let mut entries = parse_srt(&zh_srt);
+            if !entries.is_empty() {
+                println!(
+                    "[Job {}] L1 official ZH fast-extract: {} cues (zero AI cost)",
+                    job_id,
+                    entries.len()
+                );
+                calibrate_subtitles(&mut entries);
+                let out = export_srt_utf8_bom(&entries, false);
+                return Ok((
+                    out,
+                    None,
+                    entries.len(),
+                    format!("已提取内嵌官方中文字幕 (零翻译耗时, {} 条)", entries.len()),
+                ));
+            }
         }
     }
 
     // Layer 2 (L3a): Reuse embedded FOREIGN text subtitle track inside MKV/MP4 if present.
-    let embedded = match source {
-        MediaSource::LocalPath(p) => media::extract_embedded_srt(p),
-        MediaSource::LanUrl(u) => media::extract_embedded_srt_url(u),
-    };
-    if let Some(embedded_srt) = embedded {
-        let mut entries = parse_srt(&embedded_srt);
-        if !entries.is_empty() {
-            println!(
-                "[Job {}] Fast path: extracted {} embedded foreign subtitle cues",
-                job_id,
-                entries.len()
-            );
-            split_long_subtitles(&mut entries, split_chars * 4 / 3, split_dur_ms + 1_500);
-            let model = translate_with_ollama(state, job_id, &mut entries, target_lang, 12, 86)?;
-            calibrate_subtitles(&mut entries);
-            let out = export_srt_utf8_bom(&entries, bilingual);
-            return Ok((out, entries.len(), format!("内嵌字幕快通道 ({}, {} 条)", model, entries.len())));
+    if !asr_only && !polish_mode {
+        let embedded = match source {
+            MediaSource::LocalPath(p) => media::extract_embedded_srt(p),
+            MediaSource::LanUrl(u) => media::extract_embedded_srt_url(u),
+        };
+        if let Some(embedded_srt) = embedded {
+            let mut entries = parse_srt(&embedded_srt);
+            if !entries.is_empty() {
+                println!(
+                    "[Job {}] Fast path: extracted {} embedded foreign subtitle cues",
+                    job_id,
+                    entries.len()
+                );
+                split_long_subtitles(&mut entries, split_chars * 4 / 3, split_dur_ms + 1_500);
+                let model = translate_with_ollama(state, job_id, &mut entries, target_lang, 12, 86, true)?;
+                calibrate_subtitles(&mut entries);
+                let out = export_srt_utf8_bom(&entries, bilingual);
+                return Ok((out, None, entries.len(), format!("内嵌字幕快通道 ({}, {} 条)", model, entries.len())));
+            }
         }
     }
 
@@ -652,9 +848,11 @@ fn run_asr_and_translate_source(
                 &tmp_wav,
                 wav_secs,
                 move |p, msg| {
-                    let mapped = 16 + ((p as usize * 42) / 100);
+                    let span = if asr_only { 79 } else { 42 };
+                    let cap = if asr_only { 95 } else { 58 };
+                    let mapped = 16 + ((p as usize * span) / 100);
                     if let Ok(mut s) = st.lock() {
-                        s.update_job(&jid, JobStage::Transcribing, mapped.min(58) as u8, msg);
+                        s.update_job(&jid, JobStage::Transcribing, mapped.min(cap) as u8, msg);
                     }
                 },
             );
@@ -680,9 +878,11 @@ fn run_asr_and_translate_source(
                 threads,
                 whisper_ml,
                 move |p, msg| {
-                    let mapped = 16 + ((p as usize * 42) / 100);
+                    let span = if asr_only { 79 } else { 42 };
+                    let cap = if asr_only { 95 } else { 58 };
+                    let mapped = 16 + ((p as usize * span) / 100);
                     if let Ok(mut s) = st.lock() {
-                        s.update_job(&jid, JobStage::Transcribing, mapped.min(58) as u8, msg);
+                        s.update_job(&jid, JobStage::Transcribing, mapped.min(cap) as u8, msg);
                     }
                 },
             );
@@ -692,11 +892,27 @@ fn run_asr_and_translate_source(
         let _ = fs::remove_file(&tmp_wav);
         let (mut entries, asr_label) = asr_res?;
         split_long_subtitles(&mut entries, split_chars, split_dur_ms);
-        let model = translate_with_ollama(state, job_id, &mut entries, target_lang, 60, 38)?;
+        if asr_only {
+            calibrate_subtitles(&mut entries);
+            let out = export_srt_utf8_bom(&entries, false);
+            return Ok((
+                out,
+                None,
+                entries.len(),
+                format!("{} 仅听写完成 ({} 条，未翻译)", asr_label, entries.len()),
+            ));
+        }
+        if polish_mode {
+            let (out, en_out, cnt, msg) =
+                run_polish_and_optional_en(state, job_id, &mut entries, also_translate_en, 60, 38)?;
+            return Ok((out, en_out, cnt, format!("{} + {}", asr_label, msg)));
+        }
+        let model = translate_with_ollama(state, job_id, &mut entries, target_lang, 60, 38, true)?;
         calibrate_subtitles(&mut entries);
         let out = export_srt_utf8_bom(&entries, bilingual);
         return Ok((
             out,
+            None,
             entries.len(),
             format!("{} + {} 完成 ({} 条)", asr_label, model, entries.len()),
         ));
@@ -764,12 +980,14 @@ fn run_asr_and_translate_source(
             });
             next_id += 1;
         }
-        let pct = 18 + ((i + 1) * 40) / total_segs;
+        let span = if asr_only { 78 } else { 40 };
+        let cap = if asr_only { 96 } else { 58 };
+        let pct = 18 + ((i + 1) * span) / total_segs;
         if let Ok(mut s) = state.lock() {
             s.update_job(
                 job_id,
                 JobStage::Transcribing,
-                pct.min(58) as u8,
+                pct.min(cap) as u8,
                 format!("Qwen3 听写中 {}/{}", i + 1, total_segs),
             );
         }
@@ -784,12 +1002,29 @@ fn run_asr_and_translate_source(
 
     split_long_subtitles(&mut entries, split_chars, split_dur_ms);
 
+    if asr_only {
+        calibrate_subtitles(&mut entries);
+        let out = export_srt_utf8_bom(&entries, false);
+        return Ok((
+            out,
+            None,
+            entries.len(),
+            format!("Qwen3 仅听写完成 ({} 条，未翻译)", entries.len()),
+        ));
+    }
+    if polish_mode {
+        let (out, en_out, cnt, msg) =
+            run_polish_and_optional_en(state, job_id, &mut entries, also_translate_en, 60, 38)?;
+        return Ok((out, en_out, cnt, format!("Qwen3 + {}", msg)));
+    }
+
     // Stage 2: Ollama Gemma4 context-aware batch translation.
-    let model = translate_with_ollama(state, job_id, &mut entries, target_lang, 60, 38)?;
+    let model = translate_with_ollama(state, job_id, &mut entries, target_lang, 60, 38, true)?;
     calibrate_subtitles(&mut entries);
     let out = export_srt_utf8_bom(&entries, bilingual);
     Ok((
         out,
+        None,
         entries.len(),
         format!("Qwen3 + {} 完成 ({} 条)", model, entries.len()),
     ))
@@ -835,17 +1070,32 @@ fn execute_job(state: &Arc<Mutex<NodeState>>, job_id: &str, req: JobRequest) -> 
             srt_text,
             target_lang,
             bilingual,
+            also_translate_en,
             source_path,
             client_ip,
             ..
         } => {
+            if is_asr_only_target(&target_lang) {
+                return Err("仅听写模式仅适用于音视频文件；翻译 .srt 请将目标语言切换为「翻译为中文」或「翻译为英文」".to_string());
+            }
             let mut entries = parse_srt(&srt_text);
             if entries.is_empty() {
                 return Err("未能解析出任何有效 SRT 字幕条目".to_string());
             }
-            let model = translate_with_ollama(state, job_id, &mut entries, &target_lang, 8, 90)?;
-            calibrate_subtitles(&mut entries);
-            let out = export_srt_utf8_bom(&entries, bilingual);
+            let (out, en_out, count, base_detail) = if is_polish_target(&target_lang) {
+                run_polish_and_optional_en(state, job_id, &mut entries, also_translate_en, 8, 90)?
+            } else {
+                let model =
+                    translate_with_ollama(state, job_id, &mut entries, &target_lang, 8, 90, true)?;
+                calibrate_subtitles(&mut entries);
+                let bytes = export_srt_utf8_bom(&entries, bilingual);
+                (
+                    bytes,
+                    None,
+                    entries.len(),
+                    format!("{} 翻译完成 ({} 条)", model, entries.len()),
+                )
+            };
             let (sidecar, suffix) = maybe_smb_writeback(
                 state,
                 job_id,
@@ -856,9 +1106,11 @@ fn execute_job(state: &Arc<Mutex<NodeState>>, job_id: &str, req: JobRequest) -> 
             state.lock().unwrap().finish_job(
                 job_id,
                 out,
-                entries.len(),
+                count,
                 sidecar,
-                format!("{} 翻译完成 ({} 条){}", model, entries.len(), suffix),
+                en_out,
+                None,
+                format!("{}{}", base_detail, suffix),
             );
             Ok(())
         }
@@ -866,16 +1118,24 @@ fn execute_job(state: &Arc<Mutex<NodeState>>, job_id: &str, req: JobRequest) -> 
             file_path,
             target_lang,
             bilingual,
+            also_translate_en,
             delete_after,
             source_path,
             client_ip,
             ..
         } => {
-            let res = run_asr_and_translate(state, job_id, &file_path, &target_lang, bilingual);
+            let res = run_asr_and_translate(
+                state,
+                job_id,
+                &file_path,
+                &target_lang,
+                bilingual,
+                also_translate_en,
+            );
             if delete_after {
                 let _ = fs::remove_file(&file_path);
             }
-            let (out, count, detail) = res?;
+            let (out, en_out, count, detail) = res?;
             let (sidecar, suffix) = maybe_smb_writeback(
                 state,
                 job_id,
@@ -883,16 +1143,22 @@ fn execute_job(state: &Arc<Mutex<NodeState>>, job_id: &str, req: JobRequest) -> 
                 client_ip.as_deref(),
                 &out,
             );
-            state
-                .lock()
-                .unwrap()
-                .finish_job(job_id, out, count, sidecar, format!("{}{}", detail, suffix));
+            state.lock().unwrap().finish_job(
+                job_id,
+                out,
+                count,
+                sidecar,
+                en_out,
+                None,
+                format!("{}{}", detail, suffix),
+            );
             Ok(())
         }
         JobRequest::FromLocalPath {
             path,
             target_lang,
             bilingual,
+            also_translate_en,
             write_sidecar,
         } => {
             if !path.exists() {
@@ -904,54 +1170,91 @@ fn execute_job(state: &Arc<Mutex<NodeState>>, job_id: &str, req: JobRequest) -> 
                 .map(|e| e.eq_ignore_ascii_case("srt"))
                 .unwrap_or(false);
 
-            let (out, count, detail) = if is_srt {
+            let (out, en_out, count, detail) = if is_srt {
+                if is_asr_only_target(&target_lang) {
+                    return Err("仅听写模式仅适用于音视频文件；翻译 .srt 请将目标语言切换为「翻译为中文」或「翻译为英文」".to_string());
+                }
                 let raw = fs::read_to_string(&path)
                     .map_err(|e| format!("读取 SRT 失败: {}", e))?;
                 let mut entries = parse_srt(&raw);
                 if entries.is_empty() {
                     return Err("SRT 文件无有效字幕条目".to_string());
                 }
-                let model =
-                    translate_with_ollama(state, job_id, &mut entries, &target_lang, 8, 90)?;
-                calibrate_subtitles(&mut entries);
-                let bytes = export_srt_utf8_bom(&entries, bilingual);
-                (
-                    bytes,
-                    entries.len(),
-                    format!("{} 翻译完成 ({} 条)", model, entries.len()),
-                )
+                if is_polish_target(&target_lang) {
+                    run_polish_and_optional_en(
+                        state,
+                        job_id,
+                        &mut entries,
+                        also_translate_en,
+                        8,
+                        90,
+                    )?
+                } else {
+                    let model =
+                        translate_with_ollama(state, job_id, &mut entries, &target_lang, 8, 90, true)?;
+                    calibrate_subtitles(&mut entries);
+                    let bytes = export_srt_utf8_bom(&entries, bilingual);
+                    (
+                        bytes,
+                        None,
+                        entries.len(),
+                        format!("{} 翻译完成 ({} 条)", model, entries.len()),
+                    )
+                }
             } else {
-                run_asr_and_translate(state, job_id, &path, &target_lang, bilingual)?
+                run_asr_and_translate(
+                    state,
+                    job_id,
+                    &path,
+                    &target_lang,
+                    bilingual,
+                    also_translate_en,
+                )?
             };
 
-            let sidecar = if write_sidecar {
-                let dest = sidecar_zh_srt_path(&path);
+            let (sidecar, secondary_sidecar) = if write_sidecar {
+                let dest = sidecar_srt_path(&path, &target_lang);
                 fs::write(&dest, &out).map_err(|e| format!("写入字幕失败 {}: {}", dest.display(), e))?;
-                Some(dest.to_string_lossy().into_owned())
+                let sec = if let Some(ref en_bytes) = en_out {
+                    let en_dest = sidecar_srt_path(&path, "en");
+                    fs::write(&en_dest, en_bytes)
+                        .map_err(|e| format!("写入英文字幕失败 {}: {}", en_dest.display(), e))?;
+                    Some(en_dest.to_string_lossy().into_owned())
+                } else {
+                    None
+                };
+                (Some(dest.to_string_lossy().into_owned()), sec)
             } else {
-                None
+                (None, None)
             };
 
-            state
-                .lock()
-                .unwrap()
-                .finish_job(job_id, out, count, sidecar, detail);
+            state.lock().unwrap().finish_job(
+                job_id,
+                out,
+                count,
+                sidecar,
+                en_out,
+                secondary_sidecar,
+                detail,
+            );
             Ok(())
         }
         JobRequest::FromLanUrl {
             url,
             target_lang,
             bilingual,
+            also_translate_en,
             source_path,
             client_ip,
             ..
         } => {
-            let (out, count, detail) = run_asr_and_translate_source(
+            let (out, en_out, count, detail) = run_asr_and_translate_source(
                 state,
                 job_id,
                 MediaSource::LanUrl(&url),
                 &target_lang,
                 bilingual,
+                also_translate_en,
             )?;
             let (sidecar, suffix) = maybe_smb_writeback(
                 state,
@@ -960,11 +1263,76 @@ fn execute_job(state: &Arc<Mutex<NodeState>>, job_id: &str, req: JobRequest) -> 
                 client_ip.as_deref(),
                 &out,
             );
-            state
-                .lock()
-                .unwrap()
-                .finish_job(job_id, out, count, sidecar, format!("{}{}", detail, suffix));
+            state.lock().unwrap().finish_job(
+                job_id,
+                out,
+                count,
+                sidecar,
+                en_out,
+                None,
+                format!("{}{}", detail, suffix),
+            );
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_target_modes_and_suffixes() {
+        assert!(is_asr_only_target("none"));
+        assert!(is_asr_only_target("ORIGINAL"));
+        assert!(is_asr_only_target("asr"));
+        assert!(!is_asr_only_target("zh"));
+        assert!(!is_asr_only_target("en"));
+
+        assert_eq!(target_lang_file_suffix("none"), ".srt");
+        assert_eq!(target_lang_file_suffix("zh"), ".zh.srt");
+        assert_eq!(target_lang_file_suffix("en"), ".en.srt");
+        assert_eq!(target_lang_file_suffix("zh-tw"), ".zh-tw.srt");
+        assert_eq!(target_lang_file_suffix("ja"), ".ja.srt");
+    }
+
+    #[test]
+    fn builds_sidecar_paths_without_overwriting_input() {
+        assert_eq!(
+            sidecar_srt_path(Path::new(r"D:\videos\demo.mp4"), "none"),
+            PathBuf::from(r"D:\videos\demo.srt")
+        );
+        assert_eq!(
+            sidecar_srt_path(Path::new(r"D:\videos\demo.mp4"), "zh"),
+            PathBuf::from(r"D:\videos\demo.zh.srt")
+        );
+        assert_eq!(
+            sidecar_srt_path(Path::new(r"D:\videos\demo.mp4"), "en"),
+            PathBuf::from(r"D:\videos\demo.en.srt")
+        );
+        assert_eq!(
+            sidecar_srt_path(Path::new(r"D:\videos\demo.zh.srt"), "en"),
+            PathBuf::from(r"D:\videos\demo.en.srt")
+        );
+        assert_eq!(
+            sidecar_srt_path(Path::new(r"D:\videos\demo.zh.srt"), "zh"),
+            PathBuf::from(r"D:\videos\demo.translated.zh.srt")
+        );
+    }
+
+    #[test]
+    fn polish_mode_paths_and_suffixes() {
+        assert!(is_polish_target("polish"));
+        assert!(is_polish_target("ZH-POLISH"));
+        assert!(!is_chinese_target("polish"));
+        assert_eq!(target_lang_file_suffix("polish"), ".zh.srt");
+        assert_eq!(
+            sidecar_srt_path(Path::new(r"D:\v\demo.mp4"), "polish"),
+            PathBuf::from(r"D:\v\demo.zh.srt")
+        );
+        assert_eq!(
+            sidecar_srt_path(Path::new(r"D:\v\demo.srt"), "polish"),
+            PathBuf::from(r"D:\v\demo.zh.srt")
+        );
     }
 }

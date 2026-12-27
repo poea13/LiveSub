@@ -11,8 +11,8 @@ android {
         applicationId = "com.livesub.tv"
         minSdk = 26
         targetSdk = 29
-        versionCode = 9
-        versionName = "0.6.0-demo"
+        versionCode = 10
+        versionName = "0.6.1-demo"
     }
 
     buildTypes {

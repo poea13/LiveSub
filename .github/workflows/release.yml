@@ -1,0 +1,101 @@
+name: Release Build & Publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run Android unit tests & assemble debug APK
+        run: |
+          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug --no-daemon
+          mkdir -p dist
+          cp apps/android/app/build/outputs/apk/debug/app-debug.apk "dist/LiveSubTV-${GITHUB_REF_NAME}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/LiveSubTV-*.apk
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run core & Windows node tests
+        run: cargo test -p sub-core -p sub-translate -p sub-sync -p livesub-node
+
+      - name: Build release livesub-node.exe
+        run: cargo build --release -p livesub-node
+
+      - name: Embed icon and stage artifact
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/apply_icons.ps1 -EmbedExe target/release/livesub-node.exe
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Force target/release/livesub-node.exe dist/LiveSubNode.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/LiveSubNode.exe
+
+  publish-release:
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sed 's/^          //' > /tmp/release_notes.md <<'EOF'
+          ## LiveSub ${{ github.ref_name }}
+
+          ### Android TV 端 (`v0.6.1-demo`, build 10)
+          - **严格三段式解耦漏斗**：① 先本地毫秒级探测视频内嵌字幕（MKV/WebM 走 EBML `SeekHead`/`Tracks`，40GB+ 原盘秒测；MP4/MOV/TS 回退 `MediaExtractor`）→ ② 确认无内嵌中字再搜网上现成中字下载 → ③ 均无结果才进入 AI 听写/翻译
+          - **命中内嵌中字自动拦截听写**：含 ASS/SRT/PGS 等完整中文轨时自动停止下载与 ASR，支持直接播放或零听写仅提取为外挂 `.zh.srt`（`>180 MB` 弹窗确认后再开临时直读）；字幕组「简体特效」不被误判为 forced
+          - **批量队列防重复与免听写保留容器**：逐集先探测跳过已内嵌中字的视频；仅有内嵌外语文本字幕时保留原容器上传或直读，交由 PC 直接翻译免语音听写
+          - **增强同目录中文外挂识别**：兼容 `.chs`/`.cht`/`.chi`/`.zh-cn`/`.zh-tw`/`.sc`/`.tc`/`.中英` 等命名，不误匹配 `.en.srt`
+
+          ### Windows 算力端 (`LiveSubNode.exe`, `v0.5.4`)
+          - 新增创作者模式：**口播润色**（`polish`）自动纠错去口癖并规范技术名词，支持一键双出单语 `.en.srt`（`also_translate_en`）
+          - 支持「仅听写原语」「翻译为英文」「翻译为中文」三模式切换及 CLI 参数
+          - 完整兼容旧版 Android TV 客户端
+
+          > 提示：首次从旧版手动安装切换至 GitHub Actions 在线更新 APK 时，如遇签名不一致提示，卸载旧版后再安装即可。
+          EOF
+          ls -la release-assets
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "LiveSub $TAG" --notes-file /tmp/release_notes.md
+          else
+            gh release create "$TAG" release-assets/* --title "LiveSub $TAG" --notes-file /tmp/release_notes.md --latest
+          fi

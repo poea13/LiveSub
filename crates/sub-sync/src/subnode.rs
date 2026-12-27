@@ -110,6 +110,10 @@ pub struct JobInfo {
     pub elapsed_ms: u64,
     pub subtitle_count: usize,
     pub sidecar_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_sidecar_path: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_secondary_srt: bool,
     pub error: Option<String>,
 }
 
@@ -263,12 +267,20 @@ mod tests {
             elapsed_ms: 1200,
             subtitle_count: 8,
             sidecar_path: None,
+            secondary_sidecar_path: None,
+            has_secondary_srt: false,
             error: None,
         };
         let jj = serde_json::to_string(&job).expect("encode job");
         assert!(jj.contains(r#""stage":"translating""#));
         let jback: JobInfo = serde_json::from_str(&jj).expect("decode job");
         assert_eq!(job, jback);
+
+        // Backward-compat: legacy JSON omitting secondary fields must still decode cleanly.
+        let legacy = r#"{"job_id":"j-0","title":"old","mode":"srt_translate","stage":"done","progress":100,"detail":"ok","elapsed_ms":50,"subtitle_count":1,"sidecar_path":null,"error":null}"#;
+        let lback: JobInfo = serde_json::from_str(legacy).expect("decode legacy job");
+        assert!(!lback.has_secondary_srt);
+        assert!(lback.secondary_sidecar_path.is_none());
     }
 
     #[test]

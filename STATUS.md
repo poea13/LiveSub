@@ -1,7 +1,7 @@
 # LiveSub (`live-sub-rs`) 状态记录
 
-更新时间：2026-12-26
-状态：**TV `v0.6.0-demo` & PC `v0.5.2` 完成（已部署桌面，本地 Git 已提交）：暖金护眼撞色主题 + TV 在线更新与公告栏 + 长按确认键/菜单/PC SMB 安全删字幕**
+更新时间：2026-12-27
+状态：**TV `v0.6.1-demo` & PC `v0.5.4` 完成（已部署桌面）：TV 升级严格三段式解耦漏斗（探测内嵌中字 → 搜网上下载 → AI 听写）**
 
 ## 重要约定
 - **开源安全审计与建仓准备（2026-12-26）**：已完成安全审计修复（移除 `check_for_update` PowerShell 拼接改纯 WinHTTP + `validate_public_https_url`、收紧 CORS 去除通配符 `*`、拦截跨站 `Origin` CSRF `POST`、补齐 8 处 `is_loopback` 校验、附加 `nosniff`/`DENY`/`no-referrer`/`no-store` 安全响应头、全仓脱敏个人路径与真实 IP、补齐 `LICENSE` / `.gitignore` / `README.md`），全仓正则扫描 `CLEAN_ZERO_HITS`，隔离端口验证通过并已更新桌面 `LiveSubNode.exe`。
@@ -106,6 +106,21 @@
      - **安全删字幕闭环**：长按遥控器确认键（或弹窗内菜单按钮）可删除字幕文件（严格白名单 `.srt/.ass/.ssa/.vtt`，绝不误删视频）；本机/SAF 无权时自动委托 PC `POST /v1/smb/delete-subtitle` 经 SMB 安全删除，并自动清理防重复索引与原地刷新列表保持焦点。
      - **验证**：`cargo test --workspace` 与 Android `:app:testDebugUnitTest :app:assembleDebug` 全绿（新增 `deletes_only_subtitle_files_and_refuses_videos` 与 `UpdateCheckerTest`），隐私扫描 `CLEAN_ZERO_HITS`。
 
+   - **Android TV `v0.6.1-demo`（`versionCode 10`，2026-12-28，已归档 `dist/v0.6.1/` 并部署桌面 `LiveSubTV-demo.apk`）**：
+     - **严格三段式解耦漏斗**：新增零依赖 `EmbeddedSubtitleProber.kt`（MKV/WebM 走 EBML `SeekHead`/`Tracks` 毫秒级直读，支持 40GB+ 原盘，MP4/MOV/TS 回退 `MediaExtractor`）及同目录多命名中文外挂识别（`.chs/.cht/.chi/.zh-cn/.zh-tw/.sc/.tc/.中英` 等，不误匹配 `.en.srt`）。点击视频时严格按 **① 本地探测内嵌字幕 → ② 确认无内嵌中字再搜网上下载 → ③ 下载无果才进 AI 听写/翻译** 执行，彻底拆开探测与听写。
+     - **命中内嵌中字自动拦截听写**：含 ASS/SRT/PGS 等完整中文轨时直接拦截下载与 ASR，提供「直接播放」「零听写仅提取为外挂 `.zh.srt`（`>180 MB` 非静默确认直读）」及手动覆盖项；字幕组「简体特效」不被误判 forced。
+     - **批量队列防重复与免听写保留容器**：`BatchSubtitleService` 逐集先探测跳过已内嵌中字视频；仅有内嵌外语文本字幕时保留原容器上传或直读（`>180 MB` 弹窗确认），交由 PC 直接提取翻译免语音听写。
+     - **验证**：新增 `EmbeddedSubtitleProberTest`（6 用例），`:app:testDebugUnitTest :app:assembleDebug` 退出码 `0`。
+
+   - **PC 端 `v0.5.3`（2026-12-27，已部署桌面 `LiveSubNode.exe`）**：
+     - **创作者多语言模式（`worker.rs` + `server.rs` + `main.rs` + `index.html`）**：新增「仅听写原语（`target_lang = "none"`，跳过内嵌轨与 Ollama 翻译直出原声 `.srt`）」与「翻译为英文（`target_lang = "en"`，输出 `.en.srt`）」三模式切换，联动双语格式开关（英文模式默认单语便于 YouTube 软字幕，仅听写禁用双语切换）；支持 CLI `--target-lang` / `--mono` 参数；按目标语言动态生成输出后缀与下载文件名，且 `.srt` 互翻自动剥离原语言标签并防原地覆盖。
+     - **英文翻译提示词与漏翻护栏（`sub-translate/src/batch_llm.rs`）**：为 `en` 目标新增专用批翻/单句/强约束 Prompt（保留 `Rust`/`Vulkan`/`LiveSub`/`GPU`/`API` 等技术名词），扩展 `is_untranslated_foreign` 检测中文原样照搬或大段残留中文并自动触发重翻。
+     - **验证**：`cargo test --workspace` **58/58 通过**、`EmDashCount=0`、`cargo build --release -p livesub-node` **0 warnings**，已嵌入图标部署至桌面 `LiveSubNode.exe`，隔离端口 `18869` 冒烟验证 `/v1/version` (`0.5.3`)、首页按钮文案与 `translate-srt` `target_lang=none` 返回 `400` 全部通过。
+
+   - **PC 端 `v0.5.4`（2026-12-27，已部署桌面 `LiveSubNode.exe`）**：
+     - **中文口播润色 + 一键双出英文（`batch_llm.rs` + `subnode.rs` + `worker.rs` + `server.rs` + `main.rs` + `index.html`）**：新增「口播润色（`target_lang = "polish"`）」模式，自动纠错/补标点/去「那个」「呃」「嗯」等口癖并规范 `Rust`/`Vulkan`/`LiveSub`/`GPU`/`API` 等技术名词（跳过内嵌轨与外语漏翻误报）；新增 `also_translate_en` 开关与向后兼容 `JobInfo` 字段（`secondary_sidecar_path`、`has_secondary_srt`），润色完 `.zh.srt` 后热复用 Ollama 直接以同一套时间轴精翻出单语 `.en.srt` 并同步落盘/提供 `/result.en.srt` 下载；支持 CLI `--also-en`。
+     - **验证**：`cargo test --workspace` **60/60 通过**、`EmDashCount=0`、`cargo build --release -p livesub-node` **0 warnings**，已嵌入图标部署至桌面 `LiveSubNode.exe`，隔离端口 `18869` 冒烟验证 `/v1/version` (`0.5.4`)、首页按钮文案与 `/result.en.srt` `404` 全部通过。
+
 ## 下一步
-1. 双击桌面新版 `LiveSubNode.exe`（`v0.5.2`），电视端覆盖安装新版 `LiveSubTV-demo.apk`（`v0.6.0-demo`）。
-2. 提供 GitHub 远端仓库地址后一键 `git push -u origin main`。
+1. 双击桌面新版 `LiveSubNode.exe`（`v0.5.4`），电视端覆盖安装新版 `LiveSubTV-demo.apk`（`v0.6.1-demo`）。
+2. 在芝杜真机验证内嵌中字/外语字幕/纯生肉三种片源的三段式流程及批量跳过表现；确认无误后推送至 GitHub。

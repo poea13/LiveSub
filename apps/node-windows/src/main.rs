@@ -39,6 +39,9 @@ fn main() {
     let mut http_port = SUBNODE_HTTP_PORT;
     let mut udp_port = SUBNODE_DISCOVERY_PORT;
     let mut cli_file: Option<PathBuf> = None;
+    let mut cli_target_lang = "zh".to_string();
+    let mut cli_bilingual = true;
+    let mut cli_also_en = false;
     let mut headless = false;
 
     let mut i = 1;
@@ -55,6 +58,18 @@ fn main() {
             "--file" if i + 1 < args.len() => {
                 cli_file = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
+            }
+            "--target-lang" if i + 1 < args.len() => {
+                cli_target_lang = args[i + 1].clone();
+                i += 2;
+            }
+            "--mono" | "--no-bilingual" => {
+                cli_bilingual = false;
+                i += 1;
+            }
+            "--also-en" => {
+                cli_also_en = true;
+                i += 1;
             }
             "--headless" | "--no-ui" => {
                 headless = true;
@@ -78,8 +93,9 @@ fn main() {
     if let Some(path) = cli_file {
         let job_id = worker.submit(JobRequest::FromLocalPath {
             path,
-            target_lang: "zh".to_string(),
-            bilingual: true,
+            target_lang: cli_target_lang,
+            bilingual: cli_bilingual,
+            also_translate_en: cli_also_en,
             write_sidecar: true,
         });
         loop {

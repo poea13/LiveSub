@@ -1473,7 +1473,7 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
             }
             let body = read_exact_to_vec(&mut reader, content_len as usize)?;
             let ct = headers.get("content-type").map(String::as_str).unwrap_or("");
-            let (title, srt_text, target_lang, bilingual, source_path) = if ct.contains("json") {
+            let (title, srt_text, target_lang, bilingual, also_translate_en, source_path) = if ct.contains("json") {
                 let v: Value = match serde_json::from_slice(&body) {
                     Ok(v) => v,
                     Err(e) => {
@@ -1486,6 +1486,7 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
                     v.get("srt").and_then(Value::as_str).unwrap_or("").to_string(),
                     v.get("target_lang").and_then(Value::as_str).unwrap_or("zh").to_string(),
                     v.get("bilingual").and_then(Value::as_bool).unwrap_or(true),
+                    v.get("also_translate_en").and_then(Value::as_bool).unwrap_or(false),
                     v.get("source_path")
                         .and_then(Value::as_str)
                         .map(str::trim)
@@ -1502,16 +1503,25 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
                     .cloned()
                     .unwrap_or_else(|| "zh".to_string());
                 let bi = headers.get("x-bilingual").map(|s| s != "0").unwrap_or(true);
+                let also_en = headers.get("x-also-translate-en").map(|s| s == "1").unwrap_or(false);
                 let sp = headers
                     .get("x-source-path")
                     .map(|s| percent_decode(s))
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
-                (t, String::from_utf8_lossy(&body).into_owned(), lang, bi, sp)
+                (t, String::from_utf8_lossy(&body).into_owned(), lang, bi, also_en, sp)
             };
 
             if srt_text.trim().is_empty() {
                 send_json(&mut writer, "400 Bad Request", &json!({"error":"empty srt"}));
+                return Ok(());
+            }
+            if crate::worker::is_asr_only_target(&target_lang) {
+                send_json(
+                    &mut writer,
+                    "400 Bad Request",
+                    &json!({"error": "仅听写模式仅适用于音视频文件；翻译 .srt 请选择「翻译为中文」或「翻译为英文」"}),
+                );
                 return Ok(());
             }
             let job_id = worker.submit(JobRequest::TranslateSrt {
@@ -1519,6 +1529,7 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
                 srt_text,
                 target_lang,
                 bilingual,
+                also_translate_en,
                 source_path,
                 client_ip: peer_ip_str.clone(),
             });
@@ -1546,6 +1557,7 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
                 .cloned()
                 .unwrap_or_else(|| "zh".to_string());
             let bilingual = headers.get("x-bilingual").map(|s| s != "0").unwrap_or(true);
+            let also_translate_en = headers.get("x-also-translate-en").map(|s| s == "1").unwrap_or(false);
             let source_path = headers
                 .get("x-source-path")
                 .map(|s| percent_decode(s))
@@ -1558,6 +1570,7 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
                 file_path: tmp_path,
                 target_lang,
                 bilingual,
+                also_translate_en,
                 delete_after: true,
                 source_path,
                 client_ip: peer_ip_str.clone(),
@@ -1597,11 +1610,13 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
             }
             let target_lang = v.get("target_lang").and_then(Value::as_str).unwrap_or("zh").to_string();
             let bilingual = v.get("bilingual").and_then(Value::as_bool).unwrap_or(true);
+            let also_translate_en = v.get("also_translate_en").and_then(Value::as_bool).unwrap_or(false);
             let write_sidecar = v.get("write_sidecar").and_then(Value::as_bool).unwrap_or(true);
             let job_id = worker.submit(JobRequest::FromLocalPath {
                 path: p,
                 target_lang,
                 bilingual,
+                also_translate_en,
                 write_sidecar,
             });
             send_json(&mut writer, "202 Accepted", &json!({ "job_id": job_id }));
@@ -1632,6 +1647,7 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
                 .to_string();
             let target_lang = v.get("target_lang").and_then(Value::as_str).unwrap_or("zh").to_string();
             let bilingual = v.get("bilingual").and_then(Value::as_bool).unwrap_or(true);
+            let also_translate_en = v.get("also_translate_en").and_then(Value::as_bool).unwrap_or(false);
             let source_path = v
                 .get("source_path")
                 .and_then(Value::as_str)
@@ -1644,6 +1660,7 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
                 url,
                 target_lang,
                 bilingual,
+                also_translate_en,
                 source_path,
                 client_ip,
             });
@@ -1651,12 +1668,56 @@ fn handle_connection(stream: TcpStream, worker: WorkerHandle) -> Result<(), Stri
         }
         ("GET", p) if p.starts_with("/v1/jobs/") => {
             let rest = &p["/v1/jobs/".len()..];
-            if let Some(job_id) = rest.strip_suffix("/result.srt") {
+            if let Some(job_id) = rest.strip_suffix("/result.en.srt") {
+                match worker.state.lock().unwrap().get_secondary_result_srt(job_id) {
+                    Some((title, suffix, bytes)) => {
+                        let is_srt = std::path::Path::new(&title)
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.eq_ignore_ascii_case("srt"))
+                            .unwrap_or(false);
+                        let raw_stem = std::path::Path::new(&title)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&title);
+                        let clean_stem = if is_srt {
+                            crate::worker::strip_srt_lang_tag(raw_stem)
+                        } else {
+                            raw_stem
+                        };
+                        let safe_name = clean_stem.replace(['"', '\\', '/', ':'], "_");
+                        let disp = format!("attachment; filename=\"{}{}\"", safe_name, suffix);
+                        send_response(
+                            &mut writer,
+                            "200 OK",
+                            "text/plain; charset=utf-8",
+                            &bytes,
+                            &[("Content-Disposition", &disp)],
+                        );
+                    }
+                    None => send_json(&mut writer, "404 Not Found", &json!({"error":"secondary result not ready"})),
+                }
+            } else if let Some(job_id) = rest.strip_suffix("/result.srt") {
                 match worker.state.lock().unwrap().get_result_srt(job_id) {
-                    Some((title, bytes)) => {
-                        let safe_name = title
-                            .replace(['"', '\\', '/', ':'], "_");
-                        let disp = format!("attachment; filename=\"{}.zh.srt\"", safe_name);
+                    Some((title, suffix, bytes)) => {
+                        let is_srt = std::path::Path::new(&title)
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.eq_ignore_ascii_case("srt"))
+                            .unwrap_or(false);
+                        let raw_stem = std::path::Path::new(&title)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&title);
+                        let clean_stem = if is_srt {
+                            crate::worker::strip_srt_lang_tag(raw_stem)
+                        } else {
+                            raw_stem
+                        };
+                        let safe_name = clean_stem.replace(['"', '\\', '/', ':'], "_");
+                        let disp = format!("attachment; filename=\"{}{}\"", safe_name, suffix);
                         send_response(
                             &mut writer,
                             "200 OK",

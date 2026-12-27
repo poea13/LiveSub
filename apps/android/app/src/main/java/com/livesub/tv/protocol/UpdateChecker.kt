@@ -20,25 +20,21 @@ data class UpdateCheckResult(
 )
 
 object UpdateChecker {
-    const val CURRENT_VERSION = "0.6.0-demo"
-    const val CURRENT_VERSION_CODE = 9
+    const val CURRENT_VERSION = "0.6.1-demo"
+    const val CURRENT_VERSION_CODE = 10
     const val DEFAULT_UPDATE_URL = "https://api.github.com/repos/poea13/LiveSub/releases/latest"
 
     val CURRENT_CHANGELOG: String = """
         版本：v$CURRENT_VERSION (build $CURRENT_VERSION_CODE)
 
-        ✨ 本次新增
-        • 在线版本检查与更新公告栏：顶栏新增「更新」入口，自动拉取远端更新说明与修复内容
-        • 长按确认键删除字幕：遥控器长按任意字幕或已生成字幕的视频即可弹出安全删除确认框
-        • 菜单双通道删除：在「已有字幕」「已生成历史」「双语字幕」弹窗内同样提供删除按钮
-        • 安全白名单与 SMB 联动：仅允许删除字幕文件（绝不误删原视频），本机/SAF 无权时自动委托 PC SMB 删除
+        ✨ 本次优化
+        • 严格三段式解耦漏斗：① 先本地毫秒级探测视频内嵌字幕 → ② 确认无内嵌中字后再搜网上现成中字下载 → ③ 均无结果才进入 AI 听写/翻译
+        • 检测到内嵌中文字幕（含 ASS/SRT/PGS 等）自动拦截听写，可直接播放或零听写仅提取外挂 .zh.srt
+        • 批量队列自动跳过已内嵌中字的剧集；若仅有内嵌外语文本字幕则保留容器上传/直读，由电脑直接翻译免语音听写
+        • 增强同目录中文外挂字幕识别（支持 .chs/.cht/.chi/.zh-cn/.zh-tw/.sc/.tc/.中英 等常见命名，不误匹配 .en.srt）
 
-        🎨 界面升级
-        • 全新暗夜暖金撞色配色（暖曜石黑 + 焦糖琥珀金 + 柔雾丁香紫 + 鼠尾草灰绿），大幅降低夜间大屏刺眼感
-
-        🔧 修复与优化
-        • 删除字幕后自动清理防重复索引并原地刷新列表，保持遥控器焦点不回跳
-        • 兼容新旧 PC 算力节点（配合 PC v0.5.2 可直接通过 SMB 删除外置盘字幕）
+        🔧 兼容性
+        • 完全兼容现有电脑端 LiveSubNode.exe (v0.5.0+)，零重复劳动
     """.trimIndent()
 
     private val client = OkHttpClient.Builder()

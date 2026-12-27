@@ -13,6 +13,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.livesub.tv.media.AudioTrackExtractor
+import com.livesub.tv.media.EmbeddedSubtitleProber
 import com.livesub.tv.media.ExtractResult
 import com.livesub.tv.media.GeneratedSubtitleRecord
 import com.livesub.tv.media.SafStorageHelper
@@ -437,46 +438,59 @@ class BatchSubtitleService : Service() {
                     sourcePath = initialItem.file.absolutePath
                 ).getOrThrow()
             } else {
-                updateProgress(initialItem, 5, "正在剥离视频音轨...")
-                when (
-                    val extractRes = withContext(Dispatchers.IO) {
-                        AudioTrackExtractor.extractOrFallback(initialItem.file, cacheDir)
+                var foreignSubSummary: String? = null
+                if (!initialItem.forceRegenerate) {
+                    updateProgress(initialItem, 3, "① 正在本地探测视频内嵌字幕...")
+                    val probe = withContext(Dispatchers.IO) {
+                        EmbeddedSubtitleProber.probe(initialItem.file)
                     }
-                ) {
-                    is ExtractResult.Ready -> {
-                        val audio = extractRes.audio
-                        if (audio.isTemporary) tempToDelete = audio.file
-                        updateProgress(initialItem, 10, "${audio.note}，正在上传到 PC...")
+                    if (probe.hasChineseSubtitle) {
+                        SubtitleQueueManager.updateItem(initialItem.id) {
+                            it.copy(
+                                status = QueueItemStatus.SKIPPED,
+                                progress = 100,
+                                detail = "✓ 已跳过（视频已内嵌中文字幕：${probe.chineseSummary()}，无需听写）"
+                            )
+                        }
+                        return
+                    }
+                    if (probe.hasForeignTextSubtitle) {
+                        foreignSubSummary = probe.foreignSummary()
+                    }
+                }
+
+                if (foreignSubSummary != null) {
+                    // Preserve container so PC extracts & translates embedded foreign subtitles directly without ASR
+                    val directPrefEnabled = getSharedPreferences(MAIN_PREFS_NAME, MODE_PRIVATE)
+                        .getBoolean(KEY_DIRECT_MODE, false)
+                    if (initialItem.file.length() <= AudioTrackExtractor.FALLBACK_MAX_BYTES) {
+                        updateProgress(initialItem, 8, "检测到内嵌外语轨（$foreignSubSummary），直传原容器免听写...")
                         client.submitAudioStream(
                             node = node,
                             title = initialItem.displayName,
-                            ext = audio.ext,
-                            file = audio.file,
+                            ext = initialItem.file.extension.lowercase().ifBlank { "mkv" },
+                            file = initialItem.file,
                             sourcePath = initialItem.file.absolutePath
                         ).getOrThrow()
-                    }
-                    is ExtractResult.NeedsDirectStream -> {
-                        val directPrefEnabled = getSharedPreferences(MAIN_PREFS_NAME, MODE_PRIVATE)
-                            .getBoolean(KEY_DIRECT_MODE, false)
-                        if (!initialItem.allowDirectStream && !directPrefEnabled) {
-                            val cancelled = SubtitleQueueManager.updateItem(initialItem.id) {
-                                it.copy(
-                                    status = QueueItemStatus.CANCELLED,
-                                    progress = 0,
-                                    detail = "等待确认开启局域网直读"
-                                )
-                            }
-                            if (cancelled != null) {
-                                SubtitleQueueManager.emitEvent(
-                                    QueueEvent.ItemNeedsDirectConfirm(
-                                        item = cancelled,
-                                        reason = extractRes.reason,
-                                        fileSizeBytes = extractRes.fileSizeBytes
-                                    )
-                                )
-                            }
-                            return
+                    } else if (!initialItem.allowDirectStream && !directPrefEnabled) {
+                        val cancelled = SubtitleQueueManager.updateItem(initialItem.id) {
+                            it.copy(
+                                status = QueueItemStatus.CANCELLED,
+                                progress = 0,
+                                detail = "等待确认开启局域网直读（免听写翻译内嵌外语轨）"
+                            )
                         }
+                        if (cancelled != null) {
+                            SubtitleQueueManager.emitEvent(
+                                QueueEvent.ItemNeedsDirectConfirm(
+                                    item = cancelled,
+                                    reason = "视频内嵌了外语字幕（$foreignSubSummary），开启直读可直接提取翻译、免语音听写",
+                                    fileSizeBytes = initialItem.file.length()
+                                )
+                            )
+                        }
+                        return
+                    } else {
                         val server = lanStreamServer ?: LanStreamServer().also { lanStreamServer = it }
                         val (token, encodedName) = server.registerFile(initialItem.file)
                         activeStreamToken = token
@@ -484,13 +498,70 @@ class BatchSubtitleService : Service() {
                             LanStreamServer.resolveLocalIpForTarget(node.host, node.beacon.httpPort)
                         } ?: error("无法获取本机局域网 IP")
                         val streamUrl = server.buildStreamUrl(localIp, token, encodedName)
-                        updateProgress(initialItem, 10, "局域网直读通道已开启 (端口 ${server.actualPort})...")
+                        updateProgress(initialItem, 10, "直读提取内嵌外语轨（$foreignSubSummary），免语音听写...")
                         client.submitDirectStreamUrl(
                             node = node,
                             title = initialItem.displayName,
                             streamUrl = streamUrl,
                             sourcePath = initialItem.file.absolutePath
                         ).getOrThrow()
+                    }
+                } else {
+                    updateProgress(initialItem, 5, "正在剥离视频音轨...")
+                    when (
+                        val extractRes = withContext(Dispatchers.IO) {
+                            AudioTrackExtractor.extractOrFallback(initialItem.file, cacheDir)
+                        }
+                    ) {
+                        is ExtractResult.Ready -> {
+                            val audio = extractRes.audio
+                            if (audio.isTemporary) tempToDelete = audio.file
+                            updateProgress(initialItem, 10, "${audio.note}，正在上传到 PC...")
+                            client.submitAudioStream(
+                                node = node,
+                                title = initialItem.displayName,
+                                ext = audio.ext,
+                                file = audio.file,
+                                sourcePath = initialItem.file.absolutePath
+                            ).getOrThrow()
+                        }
+                        is ExtractResult.NeedsDirectStream -> {
+                            val directPrefEnabled = getSharedPreferences(MAIN_PREFS_NAME, MODE_PRIVATE)
+                                .getBoolean(KEY_DIRECT_MODE, false)
+                            if (!initialItem.allowDirectStream && !directPrefEnabled) {
+                                val cancelled = SubtitleQueueManager.updateItem(initialItem.id) {
+                                    it.copy(
+                                        status = QueueItemStatus.CANCELLED,
+                                        progress = 0,
+                                        detail = "等待确认开启局域网直读"
+                                    )
+                                }
+                                if (cancelled != null) {
+                                    SubtitleQueueManager.emitEvent(
+                                        QueueEvent.ItemNeedsDirectConfirm(
+                                            item = cancelled,
+                                            reason = extractRes.reason,
+                                            fileSizeBytes = extractRes.fileSizeBytes
+                                        )
+                                    )
+                                }
+                                return
+                            }
+                            val server = lanStreamServer ?: LanStreamServer().also { lanStreamServer = it }
+                            val (token, encodedName) = server.registerFile(initialItem.file)
+                            activeStreamToken = token
+                            val localIp = withContext(Dispatchers.IO) {
+                                LanStreamServer.resolveLocalIpForTarget(node.host, node.beacon.httpPort)
+                            } ?: error("无法获取本机局域网 IP")
+                            val streamUrl = server.buildStreamUrl(localIp, token, encodedName)
+                            updateProgress(initialItem, 10, "局域网直读通道已开启 (端口 ${server.actualPort})...")
+                            client.submitDirectStreamUrl(
+                                node = node,
+                                title = initialItem.displayName,
+                                streamUrl = streamUrl,
+                                sourcePath = initialItem.file.absolutePath
+                            ).getOrThrow()
+                        }
                     }
                 }
             }

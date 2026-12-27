@@ -1,10 +1,14 @@
 param(
-    [string]$SourceImage = "D:\Git\live-sub-rs\assets\icon_master.jpg",
+    [string]$SourceImage = "",
     [string]$EmbedExe = "",
     [switch]$GenerateAssets
 )
 
 $ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($SourceImage)) {
+    $SourceImage = Join-Path $repoRoot "assets\icon_master.jpg"
+}
 Add-Type -AssemblyName System.Drawing
 
 function New-RoundedRectPath {
@@ -285,7 +289,7 @@ public static class PeIconWriter {
     $extracted.Dispose()
 }
 
-$icoPath = "D:\Git\live-sub-rs\assets\livesub.ico"
+$icoPath = Join-Path $repoRoot "assets\livesub.ico"
 
 if ($GenerateAssets -or -not (Test-Path $icoPath)) {
     if (-not (Test-Path $SourceImage)) {
@@ -298,7 +302,7 @@ if ($GenerateAssets -or -not (Test-Path $icoPath)) {
         Write-Host ("Generated ICO: {0} ({1} bytes)" -f $icoPath, (Get-Item $icoPath).Length)
 
         # 2. Web Console Favicon (64x64 rounded PNG)
-        $favPath = "D:\Git\live-sub-rs\apps\node-windows\assets\favicon.png"
+        $favPath = Join-Path $repoRoot "apps\node-windows\assets\favicon.png"
         Ensure-ParentDir $favPath
         $favBmp = New-RoundedIconBitmap -Src $src -Size 64 -CornerRatio 0.22
         $favBmp.Save($favPath, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -306,7 +310,7 @@ if ($GenerateAssets -or -not (Test-Path $icoPath)) {
         Write-Host ("Generated Favicon: {0}" -f $favPath)
 
         # 3. Android multi-density launcher & round icons
-        $resRoot = "D:\Git\live-sub-rs\apps\android\app\src\main\res"
+        $resRoot = Join-Path $repoRoot "apps\android\app\src\main\res"
         $densities = [ordered]@{
             "mipmap-mdpi"    = 48
             "mipmap-hdpi"    = 72

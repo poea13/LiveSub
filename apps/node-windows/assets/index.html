@@ -961,8 +961,21 @@
 
       <div class="option-row">
         <div>
-          <div class="option-label">字幕输出格式</div>
-          <div class="option-sub">自动使用 UTF-8 BOM 编码，兼容芝杜与各类电视播放器</div>
+          <div class="option-label">目标模式 / 语言</div>
+          <div class="option-sub" id="targetLangSub">外语影片优先提内嵌字幕直翻，生肉听写并精翻为简体中文（输出 .zh.srt）</div>
+        </div>
+        <div class="segmented" role="tablist" aria-label="目标模式与语言">
+          <button type="button" data-lang-opt="zh" class="active">翻译为中文</button>
+          <button type="button" data-lang-opt="polish">口播润色</button>
+          <button type="button" data-lang-opt="none">仅听写原语</button>
+          <button type="button" data-lang-opt="en">翻译为英文</button>
+        </div>
+      </div>
+
+      <div class="option-row" id="bilingualOptionRow">
+        <div>
+          <div class="option-label" id="bilingualLabel">字幕输出格式</div>
+          <div class="option-sub" id="bilingualSub">自动使用 UTF-8 BOM 编码，兼容芝杜与各类电视播放器</div>
         </div>
         <div class="segmented" role="tablist" aria-label="字幕输出格式">
           <button type="button" id="optBilingual" class="active">中英双语</button>
@@ -1227,7 +1240,9 @@
 
 <script>
 (() => {
+  let targetLang = "zh";
   let bilingual = true;
+  let alsoTranslateEn = true;
   let selectedLocalPath = "";
   let currentLanUrl = "";
   let paletteIndex = 0;
@@ -1251,6 +1266,10 @@
   const runLocalBtn = document.getElementById("runLocalBtn");
   const optBilingual = document.getElementById("optBilingual");
   const optZhOnly = document.getElementById("optZhOnly");
+  const bilingualOptionRow = document.getElementById("bilingualOptionRow");
+  const bilingualLabel = document.getElementById("bilingualLabel");
+  const bilingualSub = document.getElementById("bilingualSub");
+  const targetLangSub = document.getElementById("targetLangSub");
   const refreshBtn = document.getElementById("refreshBtn");
   const shutdownBtn = document.getElementById("shutdownBtn");
   const cmdBtn = document.getElementById("cmdBtn");
@@ -1288,15 +1307,96 @@
     topbar.classList.toggle("scrolled", window.scrollY > 4);
   }, { passive: true });
 
+  function targetOutputSuffix(lang) {
+    if (lang === "none") return ".srt";
+    if (lang === "en") return ".en.srt";
+    return ".zh.srt";
+  }
+
+  function refreshSelectedOutputHint() {
+    if (!selectedLocalPath) return;
+    const outTag = (targetLang === "polish" && alsoTranslateEn)
+      ? ".zh.srt + .en.srt"
+      : targetOutputSuffix(targetLang);
+    selectedFullPath.textContent = `输出同目录同名 ${outTag} (${selectedLocalPath})`;
+  }
+
+  function setBilingualUI(flag) {
+    bilingual = !!flag;
+    optBilingual.classList.toggle("active", bilingual);
+    optZhOnly.classList.toggle("active", !bilingual);
+  }
+
+  function setAlsoEnUI(flag) {
+    alsoTranslateEn = !!flag;
+    optBilingual.classList.toggle("active", alsoTranslateEn);
+    optZhOnly.classList.toggle("active", !alsoTranslateEn);
+  }
+
+  function applyTargetLang(lang) {
+    targetLang = lang;
+    document.querySelectorAll("[data-lang-opt]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.langOpt === lang);
+    });
+    if (lang === "none") {
+      targetLangSub.textContent = "跳过大模型翻译，仅语音听写按节奏断句直出原语字幕（输出 .srt，适合自拍中文口播）";
+      bilingualOptionRow.style.opacity = "0.45";
+      bilingualOptionRow.style.pointerEvents = "none";
+      bilingualLabel.textContent = "字幕输出格式";
+      bilingualSub.textContent = "仅听写模式直接输出单语原声 .srt，无需切换双语格式";
+      setBilingualUI(false);
+    } else if (lang === "polish") {
+      targetLangSub.textContent = "听写或读取中文 .srt 后自动纠错、去口癖、规范技术名词（输出 .zh.srt），可一键顺带生成 .en.srt";
+      bilingualOptionRow.style.opacity = "";
+      bilingualOptionRow.style.pointerEvents = "";
+      bilingualLabel.textContent = "润色附加翻译";
+      optBilingual.textContent = "同时出英文 .en.srt";
+      optZhOnly.textContent = "仅出中文 .zh.srt";
+      bilingualSub.textContent = "润色完中文 .zh.srt 后顺带把精校稿直翻为 .en.srt，一次拖入直接双出 YouTube 中英软字幕";
+      setAlsoEnUI(alsoTranslateEn);
+    } else if (lang === "en") {
+      targetLangSub.textContent = "将中文或多语音视频 / .srt 精翻为地道英文字幕（输出 .en.srt，适合 YouTube 多语言）";
+      bilingualOptionRow.style.opacity = "";
+      bilingualOptionRow.style.pointerEvents = "";
+      bilingualLabel.textContent = "字幕输出格式";
+      optBilingual.textContent = "双语对照";
+      optZhOnly.textContent = "仅英文";
+      bilingualSub.textContent = "YouTube 软字幕建议选「仅英文」，需要对照学习可选「双语对照」";
+      setBilingualUI(false);
+    } else {
+      targetLangSub.textContent = "外语影片优先提内嵌字幕直翻，生肉听写并精翻为简体中文（输出 .zh.srt）";
+      bilingualOptionRow.style.opacity = "";
+      bilingualOptionRow.style.pointerEvents = "";
+      bilingualLabel.textContent = "字幕输出格式";
+      optBilingual.textContent = "中英双语";
+      optZhOnly.textContent = "仅中文";
+      bilingualSub.textContent = "自动使用 UTF-8 BOM 编码，兼容芝杜与各类电视播放器";
+      setBilingualUI(true);
+    }
+    refreshSelectedOutputHint();
+  }
+
+  document.querySelectorAll("[data-lang-opt]").forEach((btn) => {
+    btn.addEventListener("click", () => applyTargetLang(btn.dataset.langOpt));
+  });
+
   optBilingual.addEventListener("click", () => {
-    bilingual = true;
-    optBilingual.classList.add("active");
-    optZhOnly.classList.remove("active");
+    if (targetLang === "none") return;
+    if (targetLang === "polish") {
+      setAlsoEnUI(true);
+      refreshSelectedOutputHint();
+      return;
+    }
+    setBilingualUI(true);
   });
   optZhOnly.addEventListener("click", () => {
-    bilingual = false;
-    optZhOnly.classList.add("active");
-    optBilingual.classList.remove("active");
+    if (targetLang === "none") return;
+    if (targetLang === "polish") {
+      setAlsoEnUI(false);
+      refreshSelectedOutputHint();
+      return;
+    }
+    setBilingualUI(false);
   });
 
   async function copyLanAddress() {
@@ -1366,13 +1466,17 @@
       const cls = j.stage === "done" ? "done" : (j.stage === "failed" ? "failed" : "");
       const sec = (j.elapsed_ms / 1000).toFixed(1) + "s";
       const rightAction = j.stage === "done"
-        ? (j.sidecar_path
-            ? `<a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.srt">另存字幕</a>`
-            : `<a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.srt">下载 .zh.srt</a>`)
+        ? (j.has_secondary_srt
+            ? `<div style="display:flex;gap:10px;flex-shrink:0;"><a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.srt">下载 .zh.srt</a><a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.en.srt">下载 .en.srt</a></div>`
+            : (j.sidecar_path
+                ? `<a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.srt">另存字幕</a>`
+                : `<a class="job-dl" href="/v1/jobs/${encodeURIComponent(j.job_id)}/result.srt">下载字幕</a>`))
         : "";
-      const detail = j.sidecar_path
-        ? (j.sidecar_path.startsWith("\\\\") ? `已 SMB 直写至 ${j.sidecar_path}` : `已保存至 ${j.sidecar_path}`)
-        : (j.detail || "");
+      const detail = (j.sidecar_path && j.secondary_sidecar_path)
+        ? `已保存 .zh.srt 与 .en.srt (${j.sidecar_path})`
+        : (j.sidecar_path
+            ? (j.sidecar_path.startsWith("\\\\") ? `已 SMB 直写至 ${j.sidecar_path}` : `已保存至 ${j.sidecar_path}`)
+            : (j.detail || ""));
       return `
         <div class="job-item">
           <div class="job-top">
@@ -1552,7 +1656,7 @@
       selectedLocalPath = data.path;
       const name = data.path.split(/[\\/]/).pop() || data.path;
       selectedName.textContent = name;
-      selectedFullPath.textContent = `输出同目录同名 .zh.srt (${data.path})`;
+      refreshSelectedOutputHint();
       selectedBar.classList.add("visible");
       if (!name.toLowerCase().endsWith(".srt")) {
         onlineSubQueryInput.value = name;
@@ -1571,6 +1675,10 @@
 
   async function submitLocalPath() {
     if (!selectedLocalPath) return;
+    if (selectedLocalPath.toLowerCase().endsWith(".srt") && targetLang === "none") {
+      toast("仅听写模式仅适用于音视频文件；翻译 .srt 请先切到「翻译为中文」或「翻译为英文」", "err");
+      return;
+    }
     runLocalBtn.disabled = true;
     try {
       const r = await fetch("/v1/jobs/from-path", {
@@ -1578,8 +1686,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           path: selectedLocalPath,
-          target_lang: "zh",
-          bilingual,
+          target_lang: targetLang,
+          bilingual: targetLang === "none" ? false : bilingual,
+          also_translate_en: targetLang === "polish" && alsoTranslateEn,
           write_sidecar: true,
         }),
       });
@@ -1602,13 +1711,26 @@
     const lower = f.name.toLowerCase();
     try {
       if (lower.endsWith(".srt")) {
+        if (targetLang === "none") {
+          toast("仅听写模式仅适用于音视频文件；翻译 .srt 请先切到「翻译为中文」或「翻译为英文」", "err");
+          return;
+        }
         const text = await f.text();
         const r = await fetch("/v1/jobs/translate-srt", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title: f.name, srt: text, target_lang: "zh", bilingual }),
+          body: JSON.stringify({
+            title: f.name,
+            srt: text,
+            target_lang: targetLang,
+            bilingual,
+            also_translate_en: targetLang === "polish" && alsoTranslateEn,
+          }),
         });
-        if (!r.ok) throw new Error("提交字幕失败");
+        if (!r.ok) {
+          const err = await r.json().catch(() => ({}));
+          throw new Error(err.error || "提交字幕失败");
+        }
       } else {
         const ext = lower.includes(".") ? lower.split(".").pop() : "bin";
         const r = await fetch("/v1/jobs/from-audio", {
@@ -1616,8 +1738,9 @@
           headers: {
             "X-Title": encodeURIComponent(f.name),
             "X-Ext": ext,
-            "X-Target-Lang": "zh",
-            "X-Bilingual": bilingual ? "1" : "0",
+            "X-Target-Lang": targetLang,
+            "X-Bilingual": (targetLang === "none" ? false : bilingual) ? "1" : "0",
+            "X-Also-Translate-En": (targetLang === "polish" && alsoTranslateEn) ? "1" : "0",
           },
           body: f,
         });

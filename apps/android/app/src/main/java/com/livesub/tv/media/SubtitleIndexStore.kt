@@ -116,7 +116,7 @@ class SubtitleIndexEngine(
             null
         }
 
-        // 1. Same directory sidecar always wins.
+        // 1. Same directory sidecar always wins (prefer `.zh.srt`, also detect common Chinese external subs).
         val srtName = sidecarZhSrtName(sourceFile.name)
         val parent = sourceFile.parentFile
         if (parent != null) {
@@ -124,6 +124,14 @@ class SubtitleIndexEngine(
             if (runCatching { sidecar.exists() && sidecar.length() > 0L }.getOrDefault(false)) {
                 return ExistingSubtitleMatch(
                     srtFile = sidecar,
+                    inSameDir = true,
+                    record = matchedRecord
+                )
+            }
+            val otherZhSidecar = findOtherChineseSidecar(parent, sourceFile.name)
+            if (otherZhSidecar != null) {
+                return ExistingSubtitleMatch(
+                    srtFile = otherZhSidecar,
                     inSameDir = true,
                     record = matchedRecord
                 )
@@ -170,6 +178,35 @@ class SubtitleIndexEngine(
 
     companion object {
         const val MAX_RECORDS = 300
+        private val SUBTITLE_EXTS = setOf("srt", "ass", "ssa", "vtt")
+        private val CHINESE_SIDECAR_TOKENS = setOf(
+            "zh", "zho", "chi", "cmn", "yue",
+            "zh-cn", "zh-tw", "zh-hk", "zh-sg", "zh-hans", "zh-hant",
+            "zh_cn", "zh_tw", "zh_hans", "zh_hant",
+            "chs", "cht", "sc", "tc", "gb", "big5",
+            "chs&eng", "cht&eng", "sc&en", "tc&en", "chs.eng", "cht.eng",
+            "中文", "简体", "繁体", "繁體", "简中", "繁中", "中字", "中英", "双语", "雙語", "简繁"
+        )
+
+        private fun findOtherChineseSidecar(dir: File, mediaFileName: String): File? {
+            val dot = mediaFileName.lastIndexOf('.')
+            val stem = if (dot > 0) mediaFileName.substring(0, dot) else mediaFileName
+            val stemLower = stem.lowercase()
+            val files = runCatching { dir.listFiles() }.getOrNull() ?: return null
+            return files.firstOrNull { f ->
+                if (!f.isFile || f.length() <= 0L) return@firstOrNull false
+                val ext = f.extension.lowercase()
+                if (ext !in SUBTITLE_EXTS) return@firstOrNull false
+                val baseName = f.name.substring(0, f.name.length - ext.length - 1)
+                val baseLower = baseName.lowercase()
+                if (!baseLower.startsWith(stemLower)) return@firstOrNull false
+                if (baseLower.length == stemLower.length) return@firstOrNull false
+                val sep = baseLower[stemLower.length]
+                if (sep != '.' && sep != '_' && sep != '-') return@firstOrNull false
+                val tag = baseLower.substring(stemLower.length + 1).trim()
+                tag in CHINESE_SIDECAR_TOKENS
+            }
+        }
 
         fun isAlreadyTranslatedSrt(file: File): Boolean {
             return file.name.lowercase().endsWith(".zh.srt")

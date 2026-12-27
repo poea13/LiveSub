@@ -283,4 +283,60 @@ class SubNodeClient {
             }
         }
     }
+
+    suspend fun inspectEmbeddedSubtitles(
+        node: DiscoveredNode,
+        streamUrl: String
+    ): Result<PcEmbeddedInspectResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = gson.toJson(mapOf("url" to streamUrl))
+            val req = Request.Builder()
+                .url("${node.baseUrl}/v1/subtitles/inspect")
+                .post(payload.toRequestBody(jsonType))
+                .build()
+            uploadClient.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    error("电脑端需升级到 v0.5.0 以上才支持内嵌字幕提取接口")
+                }
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("探测内嵌字幕失败 HTTP ${resp.code}: $text")
+                val parsed = gson.fromJson(text, PcEmbeddedInspectResponse::class.java)
+                if (!parsed.ok) error(parsed.error ?: "探测内嵌字幕失败")
+                parsed
+            }
+        }
+    }
+
+    suspend fun extractEmbeddedSubtitle(
+        node: DiscoveredNode,
+        streamUrl: String,
+        streamIndex: Int,
+        sourcePath: String,
+        tvIp: String? = null
+    ): Result<PcExtractEmbeddedResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val map = mutableMapOf<String, Any>(
+                "url" to streamUrl,
+                "stream_index" to streamIndex,
+                "source_path" to sourcePath
+            )
+            if (!tvIp.isNullOrBlank()) {
+                map["tv_ip"] = tvIp
+            }
+            val req = Request.Builder()
+                .url("${node.baseUrl}/v1/subtitles/extract-embedded")
+                .post(gson.toJson(map).toRequestBody(jsonType))
+                .build()
+            uploadClient.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    error("电脑端需升级到 v0.5.0 以上才支持内嵌字幕提取")
+                }
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("提取内嵌字幕失败 HTTP ${resp.code}: $text")
+                val parsed = gson.fromJson(text, PcExtractEmbeddedResponse::class.java)
+                if (!parsed.ok) error(parsed.error ?: "提取内嵌字幕失败")
+                parsed
+            }
+        }
+    }
 }

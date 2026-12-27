@@ -222,9 +222,36 @@ fn is_cjk_char(ch: char) -> bool {
 }
 
 /// Detects when a model leaves a foreign-language cue (e.g. German, Danish, English) untranslated
-/// instead of outputting Chinese, while allowing proper nouns like player/map names.
+/// instead of outputting Chinese, or leaves Chinese untranslated when targeting English,
+/// while allowing proper nouns like player/map/tech names.
 pub fn is_untranslated_foreign(src: &str, tr: &str, target_lang: &str) -> bool {
+    if is_polish_target(target_lang) {
+        return false;
+    }
     let tgt = target_lang.trim().to_ascii_lowercase();
+    if matches!(tgt.as_str(), "en" | "en-us" | "en-gb") {
+        let src_cjk = src.chars().filter(|c| is_cjk_char(*c)).count();
+        if src_cjk < 4 {
+            return false;
+        }
+        let tr_cjk = tr.chars().filter(|c| is_cjk_char(*c)).count();
+        let tr_latin = tr
+            .chars()
+            .filter(|c| c.is_alphabetic() && !is_cjk_char(*c))
+            .count();
+        let src_key = normalize_cmp(src);
+        let tr_key = normalize_cmp(tr);
+        if !src_key.is_empty() && src_key == tr_key {
+            return true;
+        }
+        if tr_cjk >= 4 {
+            return true;
+        }
+        if tr_latin < 3 && tr_cjk > 0 {
+            return true;
+        }
+        return false;
+    }
     if !matches!(tgt.as_str(), "zh" | "zh-cn" | "zh-tw" | "zh-hans" | "zh-hant") {
         return false;
     }
@@ -249,31 +276,73 @@ pub fn is_untranslated_foreign(src: &str, tr: &str, target_lang: &str) -> bool {
     false
 }
 
+fn is_english_target(target_lang: &str) -> bool {
+    matches!(
+        target_lang.trim().to_ascii_lowercase().as_str(),
+        "en" | "en-us" | "en-gb"
+    )
+}
+
+fn is_polish_target(target_lang: &str) -> bool {
+    matches!(
+        target_lang.trim().to_ascii_lowercase().as_str(),
+        "polish" | "zh-polish" | "polish-zh" | "zh-refine"
+    )
+}
+
 fn build_batch_prompts(
     entries: &[SubtitleEntry],
     context_history: &[(String, String)],
     target_lang: &str,
 ) -> (String, String) {
-    let tgt = target_lang_label(target_lang);
-    let sys = format!(
-        "你是专业影视剧字幕翻译器。请把下面带编号的台词逐条自然、口语化、精炼地翻译为{}。\
+    let sys = if is_polish_target(target_lang) {
+        "你是专业中文口播字幕精校与润色编辑。请结合上下文，把下面带编号的语音识别初稿逐条润色为干净、准确、适合视频观看的简体中文字幕。\
          要求：\
-         1. 同一句可能混杂英语、德语、西班牙语、法语、丹麦语、日语、韩语等多语种，必须全部准确理解并统一译为自然流畅的{}；\
-         2. 严禁照搬外语原句或大段残留德语/英语原文（除人名、战队名、地图名等专有名词外必须完整意译）；\
-         3. 严格按 [编号] 译文 格式每行输出一条，编号与输入 100% 一一对应，绝不合并、绝不漏行、绝不增行；\
-         4. 表达简洁适合电视字幕阅读，每条译文严格忠实当前编号原文，绝不可照抄或重复上一条译文；\
-         5. 不要输出解释、思考过程或多余空话。",
-        tgt, tgt
-    );
+         1. 纠正语音识别同音错字和断词错误，补全自然标点；\
+         2. 剔除明显拖节奏的无意义口癖/结巴重复（如多余的「那个」「呃」「嗯」「就是说」），但严禁改变原意、删掉有效信息或凭空编造内容；\
+         3. 保留并规范英文与技术专有名词大小写（如 Rust、Vulkan、LiveSub、Android TV、Ollama、Qwen3、Gemma 4、GPU、API、Token、SRT、GitHub、YouTube 等）；\
+         4. 严格按 [编号] 润色后字幕 格式每行输出一条，编号与输入 100% 一一对应，绝不合并、绝不漏行、绝不增行；\
+         5. 不要输出解释、思考过程或多余空话。"
+            .to_string()
+    } else if is_english_target(target_lang) {
+        "You are a professional video/YouTube subtitle translator. Translate each numbered line below into concise, natural, idiomatic English subtitles.\
+         Rules:\
+         1. Lines may contain spoken Chinese or mixed multilingual speech; accurately understand all of it and translate cleanly into natural English;\
+         2. Keep technical and proper nouns accurate (e.g., Rust, Vulkan, LiveSub, GPU, API, YouTube, names), and NEVER leave untranslated Chinese characters or copy the source line;\
+         3. Output strictly one line per entry in the exact format [index] translation, matching input indices 100% 1:1 with no merges, no omissions, and no extra lines;\
+         4. Keep each subtitle concise and readable for video captions; translate only the current line and never repeat the previous line;\
+         5. Do not output explanations, thinking process, or extra commentary."
+            .to_string()
+    } else {
+        let tgt = target_lang_label(target_lang);
+        format!(
+            "你是专业影视剧字幕翻译器。请把下面带编号的台词逐条自然、口语化、精炼地翻译为{}。\
+             要求：\
+             1. 同一句可能混杂英语、德语、西班牙语、法语、丹麦语、日语、韩语等多语种，必须全部准确理解并统一译为自然流畅的{}；\
+             2. 严禁照搬外语原句或大段残留德语/英语原文（除人名、战队名、地图名等专有名词外必须完整意译）；\
+             3. 严格按 [编号] 译文 格式每行输出一条，编号与输入 100% 一一对应，绝不合并、绝不漏行、绝不增行；\
+             4. 表达简洁适合电视字幕阅读，每条译文严格忠实当前编号原文，绝不可照抄或重复上一条译文；\
+             5. 不要输出解释、思考过程或多余空话。",
+            tgt, tgt
+        )
+    };
     let mut user = String::new();
     if !context_history.is_empty() {
-        user.push_str("前文语境（仅供参考，勿重复输出）：\n");
+        user.push_str(if is_english_target(target_lang) {
+            "Previous context (for reference only, do NOT repeat):\n"
+        } else {
+            "前文语境（仅供参考，勿重复输出）：\n"
+        });
         for (s, tr) in context_history.iter().rev().take(3).rev() {
             user.push_str(&format!("- {} => {}\n", s, tr));
         }
         user.push('\n');
     }
-    user.push_str("待翻译台词：\n");
+    user.push_str(if is_english_target(target_lang) {
+        "Lines to translate:\n"
+    } else {
+        "待翻译台词：\n"
+    });
     for (i, entry) in entries.iter().enumerate() {
         user.push_str(&format!("[{}] {}\n", i + 1, entry.source));
     }
@@ -285,32 +354,61 @@ fn build_single_prompts(
     context: &[(String, String)],
     target_lang: &str,
 ) -> (String, String) {
-    let tgt = target_lang_label(target_lang);
-    let sys = format!(
-        "你是专业影视剧字幕翻译器。请将待翻台词自然、精炼、地道地翻译为{}。\
-         台词可能包含英语、德语、西班牙语、法语、丹麦语、日语、韩语等多种语言，请全部统一译为通顺的{}，除专有名词外严禁照搬原文。\
-         只输出译文这一行，不要编号、不要解释、不要思考过程、不要加引号、不要重复前情台词。",
-        tgt, tgt
-    );
+    let sys = if is_polish_target(target_lang) {
+        "你是专业中文口播字幕润色编辑。请纠正这句语音识别初稿中的错别字、补全自然标点，去掉多余的「那个」「呃」「嗯」等口癖，保留并规范技术名词大小写（如 Rust、Vulkan、LiveSub、Android TV、Ollama、Qwen3、Gemma 4、GPU、API、Token、SRT、GitHub、YouTube），严禁改变原意或编造内容。\
+         只输出润色后的这一行，不要编号、不要引号、不要解释、不要思考过程，不要重复前情。"
+            .to_string()
+    } else if is_english_target(target_lang) {
+        "You are a professional video/YouTube subtitle translator. Translate the line below into concise, natural, idiomatic English.\
+         Keep technical/proper nouns (e.g., Rust, Vulkan, LiveSub, GPU, API) accurate and never leave untranslated Chinese characters.\
+         Output ONLY the single translated English line with no numbering, no quotes, no explanation, no thinking, and do not repeat previous lines."
+            .to_string()
+    } else {
+        let tgt = target_lang_label(target_lang);
+        format!(
+            "你是专业影视剧字幕翻译器。请将待翻台词自然、精炼、地道地翻译为{}。\
+             台词可能包含英语、德语、西班牙语、法语、丹麦语、日语、韩语等多种语言，请全部统一译为通顺的{}，除专有名词外严禁照搬原文。\
+             只输出译文这一行，不要编号、不要解释、不要思考过程、不要加引号、不要重复前情台词。",
+            tgt, tgt
+        )
+    };
     let mut user = String::new();
     if !context.is_empty() {
-        user.push_str("前情台词（仅供参考语境，勿重复输出）：\n");
+        user.push_str(if is_english_target(target_lang) {
+            "Previous context (for reference only, do NOT repeat):\n"
+        } else {
+            "前情台词（仅供参考语境，勿重复输出）：\n"
+        });
         for (s, tr) in context.iter().rev().take(3).rev() {
             user.push_str(&format!("- {} => {}\n", s, tr));
         }
         user.push('\n');
     }
-    user.push_str(&format!("待翻台词：\n{}", source));
+    user.push_str(if is_english_target(target_lang) {
+        "Line to translate:\n"
+    } else {
+        "待翻台词：\n"
+    });
+    user.push_str(source);
     (sys, user)
 }
 
 fn build_strict_single_prompts(source: &str, target_lang: &str) -> (String, String) {
-    let tgt = target_lang_label(target_lang);
-    let sys = format!(
-        "请直接把下面这句台词（可能是德语、英语、西语、法语、丹麦语等外语）完整翻译成自然口语的{}。\
-         绝对不要原样复述外语，只输出翻译后的{}译文。",
-        tgt, tgt
-    );
+    let sys = if is_polish_target(target_lang) {
+        "请只对下面这句中文口播字幕做纠错、去口癖（如多余的「那个」「呃」「嗯」）与标点润色，规范英文/技术专有名词，严禁改变原意，只输出润色后的那一行。"
+            .to_string()
+    } else if is_english_target(target_lang) {
+        "Translate the following spoken subtitle line completely into natural, concise English.\
+         Keep proper/technical nouns accurate (Rust, Vulkan, LiveSub, GPU, API). NEVER copy the original Chinese text. Output ONLY the English translation."
+            .to_string()
+    } else {
+        let tgt = target_lang_label(target_lang);
+        format!(
+            "请直接把下面这句台词（可能是德语、英语、西语、法语、丹麦语等外语）完整翻译成自然口语的{}。\
+             绝对不要原样复述外语，只输出翻译后的{}译文。",
+            tgt, tgt
+        )
+    };
     (sys, source.to_string())
 }
 
@@ -705,5 +803,43 @@ mod tests {
             "zh"
         ));
         assert!(!is_untranslated_foreign("GG Mirage", "GG Mirage", "zh"));
+    }
+
+    #[test]
+    fn detects_untranslated_chinese_when_targeting_english() {
+        assert!(is_untranslated_foreign(
+            "我们用 Rust 和 Vulkan 做了一个本地字幕工具",
+            "我们用 Rust 和 Vulkan 做了一个本地字幕工具",
+            "en"
+        ));
+        assert!(is_untranslated_foreign(
+            "今天我们来聊聊这个功能怎么用",
+            "今天我们来聊聊 how to use it",
+            "en"
+        ));
+        assert!(!is_untranslated_foreign(
+            "我们用 Rust 和 Vulkan 做了 LiveSub 本地字幕工具",
+            "We built LiveSub, a local subtitle tool, using Rust and Vulkan.",
+            "en"
+        ));
+    }
+
+    #[test]
+    fn polish_target_uses_chinese_polish_prompt_and_skips_foreign_guard() {
+        let entries = vec![SubtitleEntry {
+            id: 1,
+            start_ms: 0,
+            end_ms: 2000,
+            source: "今天那个用 rust 写了字幕软件".to_string(),
+            translated: String::new(),
+            lang: "zh".to_string(),
+        }];
+        let (sys, _) = build_batch_prompts(&entries, &[], "polish");
+        assert!(sys.contains("润色"));
+        assert!(!is_untranslated_foreign(
+            "今天用 Rust 写了字幕软件",
+            "今天用 Rust 写了字幕软件",
+            "polish"
+        ));
     }
 }

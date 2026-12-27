@@ -36,6 +36,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.livesub.tv.R
 import com.livesub.tv.media.AudioTrackExtractor
+import com.livesub.tv.media.EmbeddedSubtitleProbeResult
+import com.livesub.tv.media.EmbeddedSubtitleProber
 import com.livesub.tv.media.ExistingSubtitleMatch
 import com.livesub.tv.media.GeneratedSubtitleRecord
 import com.livesub.tv.media.InstalledPlayer
@@ -50,6 +52,7 @@ import com.livesub.tv.media.SubtitleState
 import com.livesub.tv.media.WriteMethod
 import com.livesub.tv.protocol.DiscoveredNode
 import com.livesub.tv.protocol.LanNodeDiscoverer
+import com.livesub.tv.protocol.LanStreamServer
 import com.livesub.tv.protocol.SUBNODE_HTTP_PORT
 import com.livesub.tv.protocol.SubNodeClient
 import com.livesub.tv.protocol.sidecarZhSrtName
@@ -1426,10 +1429,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // IMPORTANT: Check for existing subtitles BEFORE checking PC node connection!
+        // IMPORTANT: Check for existing external subtitles BEFORE checking PC node connection!
         val existing = SubtitleIndexStore.findExistingSubtitle(this, item.file)
         if (existing != null) {
             showAlreadyTranslatedDialog(item, existing)
+            return
+        }
+
+        // Strict 3-step funnel for videos:
+        // Step 1: Probe embedded subtitles locally (zero PC / zero ASR cost).
+        if (!item.isSubtitle) {
+            startStep1ProbeEmbeddedSubtitles(item)
             return
         }
 
@@ -1438,78 +1448,236 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "尚未发现局域网算力节点，请确认电脑已启动 LiveSubNode.exe", Toast.LENGTH_LONG).show()
             return
         }
+        enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = true, forceRegenerate = false)
+    }
 
-        if (item.isSubtitle) {
-            enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = true, forceRegenerate = false)
-        } else {
-            showVideoSubtitleActionDialog(node, item)
+    // ----- Strict 3-step decoupled funnel: 1. Probe -> 2. Online Download -> 3. AI Transcribe -----
+
+    private fun startStep1ProbeEmbeddedSubtitles(item: MediaItem) {
+        Toast.makeText(this, "① 正在探测视频内嵌字幕...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val probe = withContext(Dispatchers.IO) {
+                EmbeddedSubtitleProber.probe(item.file)
+            }
+            val err = probe.error
+            if (err != null && (err.contains("EACCES", ignoreCase = true) || err.contains("Permission denied", ignoreCase = true))) {
+                Toast.makeText(this@MainActivity, "无权限读取文件 ($err)，请先授予存储访问权限", Toast.LENGTH_LONG).show()
+                item.file.parentFile?.let { showAlternativeWritePermissionDialog(it, action = null) }
+                return@launch
+            }
+
+            // Step 1 HIT: video already contains Chinese subtitle -> STOP before download or ASR!
+            if (probe.hasChineseSubtitle) {
+                showEmbeddedChineseDetectedDialog(item, probe)
+                return@launch
+            }
+
+            // Step 1 confirmed NO embedded Chinese subtitle -> proceed to Step 2 (online search)
+            val node = activeNode
+            if (node == null) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "① 未检测到内嵌中文字幕；尚未发现局域网电脑节点，请先启动 LiveSubNode.exe",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+            startStep2OnlineSubtitleSearch(node, item, probe)
         }
     }
 
-    private fun showVideoSubtitleActionDialog(node: DiscoveredNode, item: MediaItem) {
-        val following = if (item.file.parentFile != null) {
-            StorageScanner.listUntranslatedFollowingVideos(item.file.parentFile!!, item.file) { f ->
-                SubtitleIndexStore.findExistingSubtitle(this, f)
-            }
-        } else {
-            emptyList()
+    private fun showEmbeddedChineseDetectedDialog(item: MediaItem, probe: EmbeddedSubtitleProbeResult) {
+        val node = activeNode
+        val header = buildString {
+            append("文件：${item.displayName}\n")
+            append("大小：${formatSize(item.file.length())}\n")
+            append("探测结果：${probe.chineseSummary()}（共 ${probe.tracks.size} 条内嵌字幕轨）\n\n")
+            append("该视频已自带内嵌中文字幕，已自动拦截下载与 AI 听写，避免重复劳动。")
         }
-        val header = "文件：${item.displayName}\n大小：${formatSize(item.file.length())}\n\n建议优先搜网上现成中字（秒出），没有再走 AI 生成 / 提取内嵌字幕。"
         createVerticalButtonDialog(
-            title = "选择字幕获取方式",
+            title = "✅ 已检测到视频内嵌中文字幕",
             headerText = header
         ) { box, dismiss ->
-            val bOnline = addDialogButton(
+            val bPlay = addDialogButton(
                 box,
-                "🌐 搜索网上现成中字（推荐 · 秒出）",
-                R.color.accent_blue,
-                bold = true
-            ) {
-                dismiss()
-                startOnlineSubtitleSearch(node, item)
-            }
-            addDialogButton(
-                box,
-                "⚡ AI 生成 / 自动提取内嵌字幕",
+                "▶ 直接播放视频（使用自带内嵌中字）",
                 R.color.accent_green,
                 bold = true
             ) {
                 dismiss()
-                enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = false, forceRegenerate = false)
+                launchExternalPlayer(item.file)
             }
-            if (following.isNotEmpty()) {
+            if (probe.hasTextChineseSubtitle && node != null) {
                 addDialogButton(
                     box,
-                    "📦 本集 + 后台排队后续 ${following.size} 集",
-                    R.color.accent_amber
+                    "📤 仅提取内嵌中字为外挂 .zh.srt（零听写）",
+                    R.color.accent_blue,
+                    bold = false
                 ) {
                     dismiss()
-                    enqueueBatchWithPreChecks(listOf(item.file) + following, playAfterVideo = null)
+                    extractEmbeddedChineseWithChecks(node, item)
                 }
             }
-            addDialogButton(box, "取消") { dismiss() }
-            bOnline
+            if (node != null) {
+                addDialogButton(box, "🌐 仍要搜索网上其他中文字幕") {
+                    dismiss()
+                    startStep2OnlineSubtitleSearch(node, item, probe)
+                }
+                addDialogButton(box, "🎙️ 仍要强制 AI 语音听写", R.color.accent_amber) {
+                    dismiss()
+                    enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = false, forceRegenerate = true)
+                }
+            }
+            addDialogButton(box, "关闭") { dismiss() }
+            bPlay
         }
     }
 
-    private fun startOnlineSubtitleSearch(node: DiscoveredNode, item: MediaItem) {
-        Toast.makeText(this, "正在搜索网上现成中字...", Toast.LENGTH_SHORT).show()
+    private fun extractEmbeddedChineseWithChecks(node: DiscoveredNode, item: MediaItem) {
+        if (!isDirectModeEnabled() && item.file.length() > AudioTrackExtractor.FALLBACK_MAX_BYTES) {
+            AlertDialog.Builder(this)
+                .setTitle("提取内嵌中字需要开启局域网直读")
+                .setMessage(
+                    "文件：${item.displayName}（${formatSize(item.file.length())}）\n\n" +
+                        "超过 180 MB，需要临时开启内置局域网直读通道，由电脑仅读取并提取内嵌中文字幕（零 AI 听写）。\n\n" +
+                        "出于安全与透明考虑，绝不会后台静默开启。"
+                )
+                .setPositiveButton("本次开启直读并提取") { _, _ ->
+                    performExtractEmbeddedChinese(node, item)
+                }
+                .setNeutralButton("始终开启并提取") { _, _ ->
+                    prefs.edit().putBoolean(KEY_DIRECT_MODE, true).apply()
+                    refreshDirectModeButton()
+                    performExtractEmbeddedChinese(node, item)
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+        performExtractEmbeddedChinese(node, item)
+    }
+
+    private fun performExtractEmbeddedChinese(node: DiscoveredNode, item: MediaItem) {
+        Toast.makeText(this, "正在由电脑提取内嵌中文字幕（零听写）...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val startMs = System.currentTimeMillis()
+            var server: LanStreamServer? = null
+            var token: String? = null
+            try {
+                server = LanStreamServer(0)
+                val (tok, encodedName) = server.registerFile(item.file)
+                token = tok
+                val localIp = withContext(Dispatchers.IO) {
+                    LanStreamServer.resolveLocalIpForTarget(node.host, node.beacon.httpPort)
+                } ?: error("无法获取本机局域网 IP")
+                val streamUrl = server.buildStreamUrl(localIp, tok, encodedName)
+
+                val inspectRes = client.inspectEmbeddedSubtitles(node, streamUrl).getOrThrow()
+                val zhIdx = inspectRes.bestZhIndex
+                    ?: inspectRes.tracks.firstOrNull { it.isZh && !it.isForced }?.index
+                    ?: error("电脑 ffprobe 未定位到可提取的文本中文字幕轨（可能为图形字幕）")
+
+                val extractRes = client.extractEmbeddedSubtitle(
+                    node = node,
+                    streamUrl = streamUrl,
+                    streamIndex = zhIdx,
+                    sourcePath = item.file.absolutePath,
+                    tvIp = localIp
+                ).getOrThrow()
+
+                val savedFile: File
+                val inSameDir: Boolean
+                val method: WriteMethod
+                val posixErr: String?
+                val safErr: String?
+                val safUriStr: String?
+
+                if (!extractRes.writtenPath.isNullOrBlank()) {
+                    savedFile = File(item.file.parentFile, sidecarZhSrtName(item.file.name))
+                    inSameDir = true
+                    method = WriteMethod.PC_SMB
+                    posixErr = null
+                    safErr = null
+                    safUriStr = null
+                } else {
+                    val text = extractRes.srtText
+                    if (text.isNullOrBlank()) error("提取结果为空")
+                    val saveRes = withContext(Dispatchers.IO) {
+                        SafStorageHelper.saveSubtitleSmart(this@MainActivity, item.file, text.toByteArray(Charsets.UTF_8))
+                    }
+                    savedFile = saveRes.file
+                    inSameDir = saveRes.inSameDir
+                    method = saveRes.method
+                    posixErr = saveRes.posixError
+                    safErr = saveRes.safError
+                    safUriStr = saveRes.safUri
+                }
+
+                SubtitleIndexStore.recordGenerated(
+                    this@MainActivity,
+                    GeneratedSubtitleRecord(
+                        sourcePath = item.file.absolutePath,
+                        sourceName = item.displayName,
+                        sourceSize = runCatching { item.file.length() }.getOrDefault(0L),
+                        sourceLastModified = runCatching { item.file.lastModified() }.getOrDefault(0L),
+                        srtPath = savedFile.absolutePath,
+                        inSameDir = inSameDir,
+                        subtitleCount = extractRes.subtitleCount,
+                        createdAtMs = System.currentTimeMillis(),
+                        safUri = safUriStr
+                    )
+                )
+
+                currentDir?.let { refreshCurrentDirInPlace(it) }
+                lastVideoFile = item.file
+                lastSrtFile = savedFile
+                btnPlay.visibility = View.VISIBLE
+                btnLocateSrt.visibility = View.VISIBLE
+
+                val donePreview = BatchQueueItem(
+                    id = "extract-${System.currentTimeMillis()}",
+                    file = item.file,
+                    displayName = item.displayName,
+                    isSubtitle = false,
+                    allowDirectStream = isDirectModeEnabled(),
+                    status = QueueItemStatus.DONE,
+                    progress = 100,
+                    detail = if (inSameDir) "内嵌中字已提取落盘（零听写）" else "内嵌中字已提取并暂存（零听写）",
+                    subtitleCount = extractRes.subtitleCount,
+                    elapsedMs = System.currentTimeMillis() - startMs,
+                    savedSrtPath = savedFile.absolutePath,
+                    inSameDir = inSameDir,
+                    writeMethod = method,
+                    posixError = posixErr,
+                    safError = safErr
+                )
+                lastCompletedItem = donePreview
+                showJobCompletionDialog(donePreview)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "提取内嵌中字失败：${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                token?.let { tok -> server?.unregisterToken(tok) }
+                server?.stop()
+            }
+        }
+    }
+
+    private fun startStep2OnlineSubtitleSearch(
+        node: DiscoveredNode,
+        item: MediaItem,
+        probe: EmbeddedSubtitleProbeResult
+    ) {
+        Toast.makeText(this, "① 确认无内嵌中字 → ② 正在搜索网上现成中字...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val res = client.searchOnlineSubtitles(node, item.displayName)
             res.onSuccess { list ->
-                showOnlineSubtitleResultsDialog(node, item, list)
-            }.onFailure { err ->
-                createVerticalButtonDialog(
-                    title = "在线字幕搜索提示",
-                    headerText = "${err.message ?: "搜索失败"}\n\n是否直接改用 AI 生成 / 提取内嵌字幕？"
-                ) { box, dismiss ->
-                    val bAi = addDialogButton(box, "⚡ 立即改用 AI 生成 / 提取内嵌字幕", R.color.accent_green, bold = true) {
-                        dismiss()
-                        enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = false, forceRegenerate = false)
-                    }
-                    addDialogButton(box, "关闭") { dismiss() }
-                    bAi
+                if (list.isEmpty()) {
+                    showStep3AiTranscriptionDialog(node, item, probe, "暂未搜到匹配的现成中文字幕")
+                } else {
+                    showOnlineSubtitleResultsDialog(node, item, list, probe)
                 }
+            }.onFailure { err ->
+                showStep3AiTranscriptionDialog(node, item, probe, err.message ?: "在线搜索失败")
             }
         }
     }
@@ -1517,27 +1685,18 @@ class MainActivity : AppCompatActivity() {
     private fun showOnlineSubtitleResultsDialog(
         node: DiscoveredNode,
         item: MediaItem,
-        results: List<com.livesub.tv.protocol.OnlineSubtitleItem>
+        results: List<com.livesub.tv.protocol.OnlineSubtitleItem>,
+        probe: EmbeddedSubtitleProbeResult
     ) {
-        if (results.isEmpty()) {
-            createVerticalButtonDialog(
-                title = "未找到现成中文字幕",
-                headerText = "暂未在网上搜到匹配《${item.displayName}》的中文字幕。\n可直接改用 AI 生成（有内嵌中字会秒提，无字则走本地识别翻译）。"
-            ) { box, dismiss ->
-                val bAi = addDialogButton(box, "⚡ 立即改用 AI 生成 / 提取内嵌字幕", R.color.accent_green, bold = true) {
-                    dismiss()
-                    enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = false, forceRegenerate = false)
-                }
-                addDialogButton(box, "返回") { dismiss() }
-                bAi
-            }
-            return
+        val foreignNote = if (probe.hasForeignTextSubtitle) {
+            "（含外语内嵌轨：${probe.foreignSummary()}）"
+        } else {
+            ""
         }
-
         val top = results.take(10)
         createVerticalButtonDialog(
-            title = "🌐 选择在线中文字幕（${top.size} 条）",
-            headerText = "匹配视频：${item.displayName}\n选中后自动转为 UTF-8 BOM .zh.srt 并写入原视频盘（或暂存备用目录）。"
+            title = "🌐 第 2 步：选择网上现成中字（${top.size} 条）",
+            headerText = "① 内嵌探测：未发现内嵌中字$foreignNote\n② 网上搜索：找到匹配中字，点击即下，无需听写。"
         ) { box, dismiss ->
             var first: View? = null
             top.forEachIndexed { idx, sub ->
@@ -1550,12 +1709,74 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (first == null) first = btn
             }
-            addDialogButton(box, "⚡ 都不满意，改用 AI 生成") {
+            val fallbackLabel = if (probe.hasForeignTextSubtitle) {
+                "🔤 都不满意 → 第 3 步：翻译内嵌外语字幕（免听写）"
+            } else {
+                "🎙️ 都不满意 → 第 3 步：AI 语音听写 + 翻译"
+            }
+            addDialogButton(box, fallbackLabel, R.color.accent_amber) {
                 dismiss()
-                enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = false, forceRegenerate = false)
+                showStep3AiTranscriptionDialog(node, item, probe, "已跳过网上搜索结果")
             }
             addDialogButton(box, "取消") { dismiss() }
             first
+        }
+    }
+
+    private fun showStep3AiTranscriptionDialog(
+        node: DiscoveredNode,
+        item: MediaItem,
+        probe: EmbeddedSubtitleProbeResult,
+        step2Reason: String
+    ) {
+        val following = if (item.file.parentFile != null) {
+            StorageScanner.listUntranslatedFollowingVideos(item.file.parentFile!!, item.file) { f ->
+                SubtitleIndexStore.findExistingSubtitle(this, f)
+            }
+        } else {
+            emptyList()
+        }
+        val step1Line = if (probe.hasForeignTextSubtitle) {
+            "① 内嵌探测：无中字（检测到外语轨：${probe.foreignSummary()}，可直接翻译免听写）"
+        } else {
+            "① 内嵌探测：未发现内嵌字幕"
+        }
+        val header = buildString {
+            append("文件：${item.displayName}\n")
+            append("大小：${formatSize(item.file.length())}\n\n")
+            append("$step1Line\n")
+            append("② 网上搜索：$step2Reason\n\n")
+            append("现在可以安全进入第 3 步，避免重复劳动。")
+        }
+        val primaryLabel = if (probe.hasForeignTextSubtitle) {
+            "🔤 第 3 步：翻译内嵌外语字幕（免语音听写）"
+        } else {
+            "🎙️ 第 3 步：开始 AI 语音听写 + 翻译"
+        }
+        createVerticalButtonDialog(
+            title = "第 3 步：进入 AI 生成字幕",
+            headerText = header
+        ) { box, dismiss ->
+            val bAi = addDialogButton(box, primaryLabel, R.color.accent_green, bold = true) {
+                dismiss()
+                enqueueSingleWithChecks(node, item.file, item.displayName, isSubtitle = false, forceRegenerate = false)
+            }
+            if (following.isNotEmpty()) {
+                addDialogButton(
+                    box,
+                    "📦 本集 + 后台排队后续 ${following.size} 集（逐集先探测跳过已有中字）",
+                    R.color.accent_amber
+                ) {
+                    dismiss()
+                    enqueueBatchWithPreChecks(listOf(item.file) + following, playAfterVideo = null)
+                }
+            }
+            addDialogButton(box, "🔄 重新搜索网上中字", R.color.accent_blue) {
+                dismiss()
+                startStep2OnlineSubtitleSearch(node, item, probe)
+            }
+            addDialogButton(box, "关闭") { dismiss() }
+            bAi
         }
     }
 

@@ -73,6 +73,37 @@ data class OnlineDownloadResponse(
     @SerializedName("error") val error: String? = null
 )
 
+data class PcEmbeddedSubtitleTrack(
+    @SerializedName("index") val index: Int = -1,
+    @SerializedName("lang") val lang: String = "",
+    @SerializedName("title") val title: String = "",
+    @SerializedName("codec") val codec: String = "",
+    @SerializedName("is_zh") val isZh: Boolean = false,
+    @SerializedName("is_en") val isEn: Boolean = false,
+    @SerializedName("is_sdh") val isSdh: Boolean = false,
+    @SerializedName("is_forced") val isForced: Boolean = false,
+    @SerializedName("frame_count") val frameCount: Long? = null,
+    @SerializedName("full_likely") val fullLikely: Boolean = false
+)
+
+data class PcEmbeddedInspectResponse(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("duration_secs") val durationSecs: Double? = null,
+    @SerializedName("has_official_zh") val hasOfficialZh: Boolean = false,
+    @SerializedName("best_zh_index") val bestZhIndex: Int? = null,
+    @SerializedName("best_foreign_index") val bestForeignIndex: Int? = null,
+    @SerializedName("tracks") val tracks: List<PcEmbeddedSubtitleTrack> = emptyList(),
+    @SerializedName("error") val error: String? = null
+)
+
+data class PcExtractEmbeddedResponse(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("subtitle_count") val subtitleCount: Int = 0,
+    @SerializedName("written_path") val writtenPath: String? = null,
+    @SerializedName("srt_text") val srtText: String? = null,
+    @SerializedName("error") val error: String? = null
+)
+
 data class DiscoveredNode(
     val host: String,
     val beacon: NodeBeacon,
